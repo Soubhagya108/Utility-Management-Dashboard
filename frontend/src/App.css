@@ -1,0 +1,192 @@
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: Arial, sans-serif;
+  background-color: #f4f6fa;
+  color: #1e293b;
+}
+
+.dashboard {
+  display: flex;
+  min-height: 100vh;
+}
+
+/* Sidebar */
+.sidebar {
+  width: 240px;
+  background-color: #172963;
+  color: rgb(255, 255, 255);
+  padding: 25px 18px;
+}
+
+.logo {
+  font-size: 22px;
+  margin-bottom: 45px;
+}
+
+.logo span {
+  color: #60a5fa;
+}
+
+.menu-heading {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-bottom: 15px;
+  letter-spacing: 1px;
+}
+
+.sidebar nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nav-link {
+  color: #cbd5e1;
+  text-decoration: none;
+  padding: 12px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+
+.nav-link:hover,
+.nav-link.active {
+  background-color: #2563eb;
+  color: white;
+}
+
+/* Main Content */
+.main-content {
+  flex: 1;
+  padding: 30px;
+  min-width: 0;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 35px;
+}
+
+.topbar h1 {
+  font-size: 28px;
+  margin-bottom: 8px;
+}
+
+.topbar p {
+  color: #64748b;
+  font-size: 14px;
+}
+
+.demo-label {
+  background-color: #fef3c7;
+  color: #92400e;
+  padding: 9px 14px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+/* KPI Cards */
+.overview-section h2,
+.production-section h2 {
+  font-size: 19px;
+  margin-bottom: 20px;
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 18px;
+}
+
+.kpi-card {
+  background-color: white;
+  padding: 22px;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.kpi-icon {
+  font-size: 25px;
+  margin-bottom: 15px;
+}
+
+.kpi-card p {
+  color: #64748b;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.kpi-card h3 {
+  font-size: 25px;
+  margin-bottom: 10px;
+}
+
+.kpi-card h3 span {
+  font-size: 13px;
+  color: #64748b;
+  font-weight: normal;
+}
+
+.kpi-card small {
+  color: #94a3b8;
+}
+
+/* Production Section */
+.production-section {
+  margin-top: 40px;
+}
+
+.production-card {
+  background-color: white;
+  padding: 25px;
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 25px;
+}
+
+.production-card p {
+  color: #64748b;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.production-card h3 {
+  font-size: 24px;
+}
+
+.production-card h3 span {
+  font-size: 13px;
+  color: #64748b;
+  font-weight: normal;
+}
+
+/* Smaller screens */
+@media (max-width: 700px) {
+  .sidebar {
+    width: 170px;
+    padding: 18px 10px;
+  }
+
+  .main-content {
+    padding: 18px;
+  }
+
+  .production-card {
+    grid-template-columns: 1fr;
+  }
+
+  .topbar {
+    align-items: flex-start;
+    gap: 15px;
+    flex-direction: column;
+  }
+}
