@@ -1,0 +1,46 @@
+.quality-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.quality-status-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.quality-status-valid {
+  border-color: #cfe6d7;
+  color: #38764d;
+  background: #edf7f0;
+}
+
+.quality-status-stale {
+  border-color: #f0dfbd;
+  color: #9a6b1f;
+  background: #fff8e9;
+}
+
+.quality-status-missing,
+.quality-status-invalid {
+  border-color: #f0d2d2;
+  color: #a64b4b;
+  background: #fff1f1;
+}
+
+.quality-status-offline,
+.quality-status-unknown {
+  border-color: #dce2e9;
+  color: #667487;
+  background: #f2f4f7;
+}

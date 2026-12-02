@@ -1,0 +1,209 @@
+import { useMemo, useState } from "react";
+import { Activity, Zap } from "lucide-react";
+import EnergyConsumptionChart from "../components/charts/EnergyConsumptionChart";
+import ElectricalTrendChart from "../components/charts/ElectricalTrendChart";
+import FeederConsumptionChart from "../components/charts/FeederConsumptionChart";
+import QualityStatusBadge from "../components/common/QualityStatusBadge";
+import KpiCard from "../components/cards/KpiCard";
+import ElectricityMeterTable from "../components/tables/ElectricityMeterTable";
+import {
+  DEMO_SNAPSHOT_TIMESTAMP,
+  getConsumptionReadings,
+  getElectricityKpis,
+  getFeederReadings,
+  getMeterTableRows,
+  getPerformanceReadings,
+} from "../data/mock/electricityData";
+import { formatNumber, formatTimestamp } from "../utils/formatters";
+import "./ElectricityPage.css";
+
+function ElectricityPage({ selectedPlant, reportingPeriod }) {
+  const [selectedFeeders, setSelectedFeeders] = useState({});
+  const kpis = useMemo(() => getElectricityKpis(selectedPlant), [selectedPlant]);
+  const meterRows = useMemo(
+    () => getMeterTableRows(selectedPlant),
+    [selectedPlant],
+  );
+  const feeders = useMemo(
+    () => getFeederReadings(selectedPlant),
+    [selectedPlant],
+  );
+  const consumptionReadings = useMemo(
+    () => getConsumptionReadings(selectedPlant, reportingPeriod),
+    [selectedPlant, reportingPeriod],
+  );
+  const voltageReadings = useMemo(
+    () => getPerformanceReadings(selectedPlant, "voltage"),
+    [selectedPlant],
+  );
+  const currentReadings = useMemo(
+    () => getPerformanceReadings(selectedPlant, "current"),
+    [selectedPlant],
+  );
+  const powerFactorReadings = useMemo(
+    () => getPerformanceReadings(selectedPlant, "powerFactor"),
+    [selectedPlant],
+  );
+
+  const selectedFeederId =
+    selectedFeeders[selectedPlant] ?? feeders[0]?.feederId ?? "";
+  const selectFeeder = (feederId) => {
+    setSelectedFeeders((current) => ({ ...current, [selectedPlant]: feederId }));
+  };
+
+  const selectedFeeder = feeders.find(
+    (feeder) => feeder.feederId === selectedFeederId,
+  );
+
+  return (
+    <div className="electricity-page">
+      <section className="electricity-context" aria-label="Electricity page context">
+        <div className="electricity-context-copy">
+          <span className="context-label">SELECTED PLANT</span>
+          <strong>{selectedPlant}</strong>
+        </div>
+        <span className="context-divider" aria-hidden="true" />
+        <div className="electricity-context-copy">
+          <span className="context-label">REPORTING PERIOD</span>
+          <strong>{reportingPeriod}</strong>
+        </div>
+        <span className="context-divider context-last-divider" aria-hidden="true" />
+        <div className="electricity-context-copy last-updated">
+          <span className="context-label">DEMO SNAPSHOT · LAST UPDATED</span>
+          <strong>{formatTimestamp(DEMO_SNAPSHOT_TIMESTAMP)}</strong>
+        </div>
+        <span className="electricity-demo-indicator">
+          <Zap size={13} aria-hidden="true" />
+          SIMULATED / DEMO DATA
+        </span>
+      </section>
+
+      <section className="electricity-kpi-section" aria-label="Electricity key performance indicators">
+        <p className="electricity-kpi-caption">
+          Latest snapshot. KPI aggregates use valid meter readings only; missing, invalid,
+          and offline readings are not treated as zero.
+        </p>
+        <div className="electricity-kpi-grid">
+          {kpis.map((kpi) => (
+            <KpiCard
+              key={kpi.title}
+              {...kpi}
+              value={formatNumber(kpi.value, kpi.precision)}
+            />
+          ))}
+        </div>
+      </section>
+
+      <EnergyConsumptionChart
+        readings={consumptionReadings}
+        reportingPeriod={reportingPeriod}
+      />
+
+      <section className="performance-section" aria-labelledby="performance-title">
+        <div className="electricity-section-heading">
+          <div>
+            <p className="electricity-kicker">ELECTRICAL PERFORMANCE</p>
+            <h2 id="performance-title">Voltage, current &amp; power factor</h2>
+            <p className="panel-description">
+              Hourly sample trends for the selected plant. No alarm limits are configured.
+            </p>
+          </div>
+          <span className="performance-period">
+            <Activity size={14} aria-hidden="true" />
+            Hourly sample
+          </span>
+        </div>
+        <div className="electrical-trend-grid">
+          <ElectricalTrendChart
+            title="Voltage trend"
+            unit="V"
+            color="#3478d6"
+            readings={voltageReadings}
+          />
+          <ElectricalTrendChart
+            title="Current trend"
+            unit="A"
+            color="#7863c8"
+            readings={currentReadings}
+          />
+          <ElectricalTrendChart
+            title="Power factor trend"
+            unit="ratio"
+            axisUnit=""
+            color="#1593a2"
+            readings={powerFactorReadings}
+          />
+        </div>
+      </section>
+
+      <ElectricityMeterTable rows={meterRows} />
+
+      <section className="electricity-panel feeder-panel" aria-labelledby="feeder-title">
+        <div className="electricity-panel-heading">
+          <div>
+            <p className="electricity-kicker">FEEDER-WISE ANALYSIS</p>
+            <h2 id="feeder-title">Energy by feeder</h2>
+            <p className="panel-description">
+              Select a bar or feeder to view its associated sample information.
+            </p>
+          </div>
+          <span className="chart-unit-label">kWh</span>
+        </div>
+
+        <div className="feeder-analysis-layout">
+          <FeederConsumptionChart
+            feeders={feeders}
+            selectedFeederId={selectedFeederId}
+            onSelectFeeder={selectFeeder}
+          />
+
+          <aside className="feeder-detail-card" aria-label="Selected feeder details">
+            <label htmlFor="feeder-select">Selected feeder</label>
+            <select
+              id="feeder-select"
+              value={selectedFeederId}
+              onChange={(event) => selectFeeder(event.target.value)}
+            >
+              {feeders.map((feeder) => (
+                <option key={feeder.feederId} value={feeder.feederId}>
+                  {feeder.feederName}
+                </option>
+              ))}
+            </select>
+
+            {selectedFeeder ? (
+              <>
+                <div className="feeder-detail-reading">
+                  <span>Energy consumption</span>
+                  <strong>
+                    {formatNumber(selectedFeeder.value, 1)}
+                    <small> kWh</small>
+                  </strong>
+                </div>
+                <div className="feeder-detail-row">
+                  <span>Feeder ID</span>
+                  <strong>{selectedFeeder.feederId}</strong>
+                </div>
+                <div className="feeder-detail-row">
+                  <span>Associated meter</span>
+                  <strong>{selectedFeeder.meterId}</strong>
+                </div>
+                <div className="feeder-detail-row feeder-detail-quality">
+                  <span>Data quality</span>
+                  <QualityStatusBadge status={selectedFeeder.qualityStatus} />
+                </div>
+                <p className="feeder-detail-note">
+                  Values are illustrative and do not represent live feeder telemetry.
+                </p>
+              </>
+            ) : (
+              <p className="chart-empty-state">No feeder is selected.</p>
+            )}
+          </aside>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export default ElectricityPage;
