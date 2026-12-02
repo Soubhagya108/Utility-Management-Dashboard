@@ -7,6 +7,7 @@ import { periods, plantData } from "../data/mock/plantData";
 
 const ElectricityPage = lazy(() => import("./ElectricityPage"));
 const WaterPage = lazy(() => import("./WaterPage"));
+const CompressedAirPage = lazy(() => import("./CompressedAirPage"));
 
 function DashboardPage() {
   const [selectedPlant, setSelectedPlant] = useState("Chakan");
@@ -15,6 +16,7 @@ function DashboardPage() {
   const currentPlant = plantData[selectedPlant];
   const isElectricityPage = activePage === "Electricity";
   const isWaterPage = activePage === "Water";
+  const isCompressedAirPage = activePage === "Compressed air";
 
   return (
     <div className="app-shell">
@@ -26,7 +28,9 @@ function DashboardPage() {
             <p className="eyebrow">
               {isWaterPage
                 ? "INDUSTRIAL WATER MANAGEMENT"
-                : "INDUSTRIAL ENERGY MANAGEMENT"}
+                : isCompressedAirPage
+                  ? "INDUSTRIAL AIR SYSTEM MANAGEMENT"
+                  : "INDUSTRIAL ENERGY MANAGEMENT"}
             </p>
             <h1>
               {activePage === "Overview"
@@ -35,6 +39,8 @@ function DashboardPage() {
                   ? "Electricity Monitoring"
                   : isWaterPage
                     ? "Water Management"
+                    : isCompressedAirPage
+                      ? "Compressed Air Management"
                     : activePage}
             </h1>
             <p className="page-subtitle">
@@ -42,6 +48,8 @@ function DashboardPage() {
                 ? "Monitor energy use and electrical performance across your selected plant."
                 : isWaterPage
                   ? "Monitor water consumption, flow and reuse across your selected plant."
+                  : isCompressedAirPage
+                    ? "Monitor compressed-air consumption, pressure and compressor performance across your selected plant."
                   : "Monitor utility performance across your manufacturing operations."}
             </p>
           </div>
@@ -172,6 +180,19 @@ function DashboardPage() {
             }
           >
             <WaterPage
+              selectedPlant={selectedPlant}
+              reportingPeriod={selectedPeriod}
+            />
+          </Suspense>
+        ) : isCompressedAirPage ? (
+          <Suspense
+            fallback={
+              <section className="module-placeholder" aria-live="polite">
+                <p>Loading compressed air monitoring…</p>
+              </section>
+            }
+          >
+            <CompressedAirPage
               selectedPlant={selectedPlant}
               reportingPeriod={selectedPeriod}
             />
