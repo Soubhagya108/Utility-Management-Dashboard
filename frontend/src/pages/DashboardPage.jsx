@@ -6,6 +6,7 @@ import Sidebar from "../components/layout/Sidebar";
 import { periods, plantData } from "../data/mock/plantData";
 
 const ElectricityPage = lazy(() => import("./ElectricityPage"));
+const WaterPage = lazy(() => import("./WaterPage"));
 
 function DashboardPage() {
   const [selectedPlant, setSelectedPlant] = useState("Chakan");
@@ -13,6 +14,7 @@ function DashboardPage() {
   const [activePage, setActivePage] = useState("Overview");
   const currentPlant = plantData[selectedPlant];
   const isElectricityPage = activePage === "Electricity";
+  const isWaterPage = activePage === "Water";
 
   return (
     <div className="app-shell">
@@ -21,18 +23,26 @@ function DashboardPage() {
       <main className="main-content">
         <header className="topbar">
           <div className="page-heading">
-            <p className="eyebrow">INDUSTRIAL ENERGY MANAGEMENT</p>
+            <p className="eyebrow">
+              {isWaterPage
+                ? "INDUSTRIAL WATER MANAGEMENT"
+                : "INDUSTRIAL ENERGY MANAGEMENT"}
+            </p>
             <h1>
               {activePage === "Overview"
                 ? "Operations overview"
                 : isElectricityPage
                   ? "Electricity Monitoring"
-                  : activePage}
+                  : isWaterPage
+                    ? "Water Management"
+                    : activePage}
             </h1>
             <p className="page-subtitle">
               {isElectricityPage
                 ? "Monitor energy use and electrical performance across your selected plant."
-                : "Monitor utility performance across your manufacturing operations."}
+                : isWaterPage
+                  ? "Monitor water consumption, flow and reuse across your selected plant."
+                  : "Monitor utility performance across your manufacturing operations."}
             </p>
           </div>
 
@@ -75,7 +85,7 @@ function DashboardPage() {
 
         {activePage === "Overview" ? (
           <div className="workspace">
-            <div className="simulation-notice" role="note">
+            {/* <div className="simulation-notice" role="note">
               <span className="notice-indicator" />
               <div>
                 <strong>Simulated demo data</strong>
@@ -84,7 +94,7 @@ function DashboardPage() {
                   period selector is part of the Phase 1 interface shell.
                 </span>
               </div>
-            </div>
+            </div> */}
 
             <section className="overview-section" aria-labelledby="utility-heading">
               <div className="section-heading">
@@ -149,6 +159,19 @@ function DashboardPage() {
             }
           >
             <ElectricityPage
+              selectedPlant={selectedPlant}
+              reportingPeriod={selectedPeriod}
+            />
+          </Suspense>
+        ) : isWaterPage ? (
+          <Suspense
+            fallback={
+              <section className="module-placeholder" aria-live="polite">
+                <p>Loading water management…</p>
+              </section>
+            }
+          >
+            <WaterPage
               selectedPlant={selectedPlant}
               reportingPeriod={selectedPeriod}
             />
