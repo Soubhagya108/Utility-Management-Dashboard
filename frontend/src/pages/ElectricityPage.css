@@ -17,6 +17,101 @@
   background: #fff;
 }
 
+.electricity-measurement-selector {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 15px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: #fff;
+}
+
+.electricity-measurement-selector > div:first-child {
+  display: flex;
+  min-width: 145px;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.electricity-measurement-selector strong {
+  color: #243650;
+  font-size: 11px;
+}
+
+.electricity-measurement-selector > p {
+  margin: 0 0 0 auto;
+  color: #94611a;
+  font-size: 9px;
+}
+
+.measurement-options {
+  display: flex;
+  padding: 3px;
+  border: 1px solid #e4ebf3;
+  border-radius: 7px;
+  background: #f8fafc;
+}
+
+.measurement-options button {
+  min-width: 58px;
+  height: 29px;
+  border: 0;
+  border-radius: 5px;
+  color: #7b879a;
+  background: transparent;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.measurement-options button.selected {
+  color: #fff;
+  background: #3276df;
+}
+
+.demand-monitoring {
+  padding: 18px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.demand-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 13px;
+}
+
+.demand-grid article {
+  display: flex;
+  min-height: 72px;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px;
+  border: 1px solid #edf1f6;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.demand-grid span {
+  color: #8491a4;
+  font-size: 9px;
+}
+
+.demand-grid strong {
+  color: #243650;
+  font-size: 13px;
+}
+
+.demand-note {
+  margin: 10px 0 0;
+  color: #8793a4;
+  font-size: 9px;
+}
+
 .electricity-context-copy {
   display: flex;
   min-width: max-content;

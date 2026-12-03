@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Activity, Zap } from "lucide-react";
+import { Activity } from "lucide-react";
 import EnergyConsumptionChart from "../components/charts/EnergyConsumptionChart";
 import ElectricalTrendChart from "../components/charts/ElectricalTrendChart";
 import FeederConsumptionChart from "../components/charts/FeederConsumptionChart";
@@ -19,6 +19,7 @@ import "./ElectricityPage.css";
 
 function ElectricityPage({ selectedPlant, reportingPeriod }) {
   const [selectedFeeders, setSelectedFeeders] = useState({});
+  const [measurement, setMeasurement] = useState("kWh");
   const kpis = useMemo(() => getElectricityKpis(selectedPlant), [selectedPlant]);
   const meterRows = useMemo(
     () => getMeterTableRows(selectedPlant),
@@ -54,6 +55,10 @@ function ElectricityPage({ selectedPlant, reportingPeriod }) {
   const selectedFeeder = feeders.find(
     (feeder) => feeder.feederId === selectedFeederId,
   );
+  const chartReadings = measurement === "kWh" ? consumptionReadings : [];
+  const maximumDemand =
+    kpis.find((kpi) => kpi.title === "Maximum Demand")?.value ?? null;
+  const contractDemand = null;
 
   return (
     <div className="electricity-page">
@@ -72,10 +77,51 @@ function ElectricityPage({ selectedPlant, reportingPeriod }) {
           <span className="context-label">DEMO SNAPSHOT · LAST UPDATED</span>
           <strong>{formatTimestamp(DEMO_SNAPSHOT_TIMESTAMP)}</strong>
         </div>
-        <span className="electricity-demo-indicator">
+        {/* <span className="electricity-demo-indicator">
           <Zap size={13} aria-hidden="true" />
           SIMULATED / DEMO DATA
-        </span>
+        </span> */}
+      </section>
+
+      <section className="electricity-measurement-selector" aria-label="Energy measurement">
+        <div>
+          <span className="context-label">ENERGY MEASUREMENT</span>
+          <strong>{measurement === "kWh" ? "Active energy" : "Apparent energy"}</strong>
+        </div>
+        <div className="measurement-options" role="radiogroup" aria-label="Select energy measurement">
+          {["kWh", "kVAh"].map((option) => (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={measurement === option}
+              className={measurement === option ? "selected" : ""}
+              onClick={() => setMeasurement(option)}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+        {measurement === "kVAh" && (
+          <p>No separate valid kVAh source data or approved kVAh calculation is configured.</p>
+        )}
+      </section>
+
+      <section className="demand-monitoring" aria-labelledby="demand-title">
+        <div className="electricity-section-heading">
+          <div>
+            <p className="electricity-kicker">DEMAND MONITORING</p>
+            <h2 id="demand-title">Contract demand and today's maximum demand</h2>
+          </div>
+          <span className="chart-unit-label">kVA</span>
+        </div>
+        <div className="demand-grid">
+          <article><span>Approved contract demand</span><strong>Not configured</strong></article>
+          <article><span>Today's maximum demand</span><strong>{maximumDemand === null ? "Unavailable" : `${formatNumber(maximumDemand, 0)} kVA`}</strong></article>
+          <article><span>Demand utilization</span><strong>{contractDemand === null ? "Unavailable" : `${formatNumber((maximumDemand / contractDemand) * 100, 1)}%`}</strong></article>
+          <article><span>Demand headroom</span><strong>{contractDemand === null ? "Unavailable" : `${formatNumber(contractDemand - maximumDemand, 0)} kVA`}</strong></article>
+        </div>
+        <p className="demand-note">Maximum demand uses kVA. No warning or critical threshold is configured; this indicator is not confirmed as healthy.</p>
       </section>
 
       <section className="electricity-kpi-section" aria-label="Electricity key performance indicators">
@@ -95,8 +141,9 @@ function ElectricityPage({ selectedPlant, reportingPeriod }) {
       </section>
 
       <EnergyConsumptionChart
-        readings={consumptionReadings}
+        readings={chartReadings}
         reportingPeriod={reportingPeriod}
+        measurement={measurement}
       />
 
       <section className="performance-section" aria-labelledby="performance-title">

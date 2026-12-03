@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { Droplet } from "lucide-react";
 import KpiCard from "../components/cards/KpiCard";
 import WaterConsumptionChart from "../components/charts/WaterConsumptionChart";
 import WaterFlowRateChart from "../components/charts/WaterFlowRateChart";

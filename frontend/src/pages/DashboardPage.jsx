@@ -8,6 +8,22 @@ import { periods, plantData } from "../data/mock/plantData";
 const ElectricityPage = lazy(() => import("./ElectricityPage"));
 const WaterPage = lazy(() => import("./WaterPage"));
 const CompressedAirPage = lazy(() => import("./CompressedAirPage"));
+const GasPage = lazy(() => import("./GasPage"));
+const BaselineManagementPage = lazy(() =>
+  import("./ManagementPages").then((module) => ({
+    default: module.BaselineManagementPage,
+  })),
+);
+const ReportsPage = lazy(() =>
+  import("./ManagementPages").then((module) => ({
+    default: module.ReportsPage,
+  })),
+);
+const EmptyManagementPage = lazy(() =>
+  import("./ManagementPages").then((module) => ({
+    default: module.EmptyManagementPage,
+  })),
+);
 
 function DashboardPage() {
   const [selectedPlant, setSelectedPlant] = useState("Chakan");
@@ -17,6 +33,9 @@ function DashboardPage() {
   const isElectricityPage = activePage === "Electricity";
   const isWaterPage = activePage === "Water";
   const isCompressedAirPage = activePage === "Compressed air";
+  const isGasPage = activePage === "Gas";
+  const isReportsPage = activePage === "Reports";
+  const isAdminPage = activePage === "Admin";
 
   return (
     <div className="app-shell">
@@ -30,6 +49,12 @@ function DashboardPage() {
                 ? "INDUSTRIAL WATER MANAGEMENT"
                 : isCompressedAirPage
                   ? "INDUSTRIAL AIR SYSTEM MANAGEMENT"
+                  : isGasPage
+                    ? "INDUSTRIAL GAS MANAGEMENT"
+                  : isReportsPage
+                    ? "UTILITY REPORTING"
+                  : isAdminPage
+                    ? "BASELINE GOVERNANCE"
                   : "INDUSTRIAL ENERGY MANAGEMENT"}
             </p>
             <h1>
@@ -41,6 +66,12 @@ function DashboardPage() {
                     ? "Water Management"
                     : isCompressedAirPage
                       ? "Compressed Air Management"
+                      : isGasPage
+                        ? "Gas Management"
+                        : isReportsPage
+                          ? "Management reports"
+                        : isAdminPage
+                          ? "Baseline management"
                     : activePage}
             </h1>
             <p className="page-subtitle">
@@ -50,6 +81,12 @@ function DashboardPage() {
                   ? "Monitor water consumption, flow and reuse across your selected plant."
                   : isCompressedAirPage
                     ? "Monitor compressed-air consumption, pressure and compressor performance across your selected plant."
+                  : isGasPage
+                    ? "Monitor configured gas consumption, flow and pressure across your selected plant."
+                  : isReportsPage
+                    ? "Configure report context, preview available demo data and export supported CSV files."
+                  : isAdminPage
+                    ? "Review draft and approved baseline configurations and their version history."
                   : "Monitor utility performance across your manufacturing operations."}
             </p>
           </div>
@@ -119,6 +156,38 @@ function DashboardPage() {
                 {currentPlant.utilities.map((utility) => (
                   <KpiCard key={utility.title} {...utility} />
                 ))}
+              </div>
+            </section>
+
+            <section className="management-indicators" aria-labelledby="management-indicators-heading">
+              <div className="section-heading">
+                <div>
+                  <p className="section-kicker">MANAGEMENT INTELLIGENCE</p>
+                  <h2 id="management-indicators-heading">Configuration and data status</h2>
+                </div>
+                <span className="sample-tag">Illustrative</span>
+              </div>
+              <div className="indicator-grid">
+                <article>
+                  <span>Baseline vs actual</span>
+                  <strong>Not configured</strong>
+                  <p>No approved baseline is available for the displayed utilities.</p>
+                </article>
+                <article>
+                  <span>Contract demand</span>
+                  <strong>Not configured</strong>
+                  <p>Demand utilization cannot be calculated safely.</p>
+                </article>
+                <article>
+                  <span>Utility data availability</span>
+                  <strong>Demo snapshot</strong>
+                  <p>Values are illustrative; live meter availability is not established.</p>
+                </article>
+                <article>
+                  <span>Operational alerts</span>
+                  <strong>No configured rules</strong>
+                  <p>No active alert or open action is presented as confirmed.</p>
+                </article>
               </div>
             </section>
 
@@ -196,6 +265,46 @@ function DashboardPage() {
               selectedPlant={selectedPlant}
               reportingPeriod={selectedPeriod}
             />
+          </Suspense>
+        ) : isGasPage ? (
+          <Suspense
+            fallback={
+              <section className="module-placeholder" aria-live="polite">
+                <p>Loading gas management…</p>
+              </section>
+            }
+          >
+            <GasPage
+              selectedPlant={selectedPlant}
+              reportingPeriod={selectedPeriod}
+            />
+          </Suspense>
+        ) : isReportsPage ? (
+          <Suspense fallback={<section className="module-placeholder">Loading reports…</section>}>
+            <ReportsPage selectedPlant={selectedPlant} />
+          </Suspense>
+        ) : isAdminPage ? (
+          <Suspense fallback={<section className="module-placeholder">Loading baseline management…</section>}>
+            <BaselineManagementPage selectedPlant={selectedPlant} />
+          </Suspense>
+        ) : ["Plant drill-down", "Diesel / DG", "Alerts"].includes(activePage) ? (
+          <Suspense fallback={<section className="module-placeholder">Loading configuration…</section>}>
+            {activePage === "Plant drill-down" ? (
+              <EmptyManagementPage
+                title="Live single-line diagram unavailable"
+                description="No validated electrical topology or feeder hierarchy is configured. Meter IDs and live telemetry must be confirmed before this module can display plant infrastructure."
+              />
+            ) : activePage === "Diesel / DG" ? (
+              <EmptyManagementPage
+                title="Diesel / DG monitoring not configured"
+                description="No approved diesel consumption or DG operating data is available. Stock levels are not diesel consumption."
+              />
+            ) : (
+              <EmptyManagementPage
+                title="Operational alerts unavailable"
+                description="No live alert rules or approved alarm thresholds are configured."
+              />
+            )}
           </Suspense>
         ) : (
           <section className="module-placeholder" aria-live="polite">

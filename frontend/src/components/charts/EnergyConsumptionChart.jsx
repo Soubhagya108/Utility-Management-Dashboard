@@ -16,7 +16,7 @@ const periodDetails = {
   Month: { scope: "monthly", title: "Monthly energy consumption" },
 };
 
-function EnergyTooltip({ active, payload, label }) {
+function EnergyTooltip({ active, payload, label, measurement }) {
   if (!active || !payload?.length) {
     return null;
   }
@@ -29,14 +29,18 @@ function EnergyTooltip({ active, payload, label }) {
       <span>
         {reading.plotValue === null
           ? "No numeric reading"
-          : `${formatNumber(reading.plotValue, 1)} kWh`}
+          : `${formatNumber(reading.plotValue, 1)} ${measurement}`}
       </span>
       <small>Data quality: {reading.qualityStatus}</small>
     </div>
   );
 }
 
-function EnergyConsumptionChart({ readings, reportingPeriod }) {
+function EnergyConsumptionChart({
+  readings,
+  reportingPeriod,
+  measurement = "kWh",
+}) {
   const details = periodDetails[reportingPeriod] ?? periodDetails.Today;
   const chartData = readings.map((reading) => ({
     ...reading,
@@ -63,7 +67,7 @@ function EnergyConsumptionChart({ readings, reportingPeriod }) {
                 : "Monthly readings for the selected plant."}
           </p>
         </div>
-        <span className="chart-unit-label">kWh</span>
+        <span className="chart-unit-label">{measurement}</span>
       </div>
 
       <div className="chart-legend" aria-label="Chart data quality legend">
@@ -88,10 +92,13 @@ function EnergyConsumptionChart({ readings, reportingPeriod }) {
                 axisLine={false}
                 tickLine={false}
                 width={64}
-                tickFormatter={(value) => `${formatNumber(value, 0)} kWh`}
+                tickFormatter={(value) => `${formatNumber(value, 0)} ${measurement}`}
                 tick={{ fill: "#8290a3", fontSize: 9 }}
               />
-              <Tooltip content={<EnergyTooltip />} cursor={{ fill: "#f3f7fc" }} />
+              <Tooltip
+                content={<EnergyTooltip measurement={measurement} />}
+                cursor={{ fill: "#f3f7fc" }}
+              />
               <Bar dataKey="plotValue" name="Energy consumption" radius={[4, 4, 0, 0]}>
                 {chartData.map((reading) => (
                   <Cell
