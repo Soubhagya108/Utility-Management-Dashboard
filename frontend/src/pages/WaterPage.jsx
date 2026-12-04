@@ -4,6 +4,7 @@ import WaterConsumptionChart from "../components/charts/WaterConsumptionChart";
 import WaterFlowRateChart from "../components/charts/WaterFlowRateChart";
 import WaterSourceConsumptionChart from "../components/charts/WaterSourceConsumptionChart";
 import QualityStatusBadge from "../components/common/QualityStatusBadge";
+import BaselineIndicator from "../components/common/BaselineIndicator";
 import WaterMeterTable from "../components/tables/WaterMeterTable";
 import {
   getWaterConsumptionReadings,
@@ -13,10 +14,15 @@ import {
   getWaterSources,
   WATER_DEMO_SNAPSHOT_TIMESTAMP,
 } from "../data/mock/waterData";
+import { getApplicableBaseline } from "../data/mock/baselineData";
+import {
+  baselinePeriodForReportingPeriod,
+  sumValidPeriodReadings,
+} from "../utils/energyIntelligence";
 import { formatNumber, formatTimestamp } from "../utils/formatters";
 import "./WaterPage.css";
 
-function WaterPage({ selectedPlant, reportingPeriod }) {
+function WaterPage({ selectedPlant, reportingPeriod, baselineRecords = [] }) {
   const [selectedSources, setSelectedSources] = useState({});
   const kpis = useMemo(() => getWaterKpis(selectedPlant), [selectedPlant]);
   const meterRows = useMemo(
@@ -28,6 +34,20 @@ function WaterPage({ selectedPlant, reportingPeriod }) {
     () => getWaterConsumptionReadings(selectedPlant, reportingPeriod),
     [selectedPlant, reportingPeriod],
   );
+  const waterActual = sumValidPeriodReadings(
+    consumptionReadings,
+    reportingPeriod,
+    "totalVolume",
+  );
+  const waterBaseline = getApplicableBaseline({
+    records: baselineRecords,
+    plant: selectedPlant,
+    utilityCategory: "Water",
+    kpiName: "Water consumption",
+    applicablePeriod: baselinePeriodForReportingPeriod(reportingPeriod),
+    engineeringUnit: "KL",
+    effectiveDate: waterActual.effectiveDate,
+  });
 
   const selectedSourceId =
     selectedSources[selectedPlant] ?? sources[0]?.sourceId ?? "";
@@ -92,6 +112,13 @@ function WaterPage({ selectedPlant, reportingPeriod }) {
           ))}
         </div>
       </section>
+
+      <BaselineIndicator
+        actual={waterActual.value}
+        baselineRecord={waterBaseline}
+        unit="KL"
+        reportingPeriod={reportingPeriod}
+      />
 
       <WaterConsumptionChart
         readings={consumptionReadings}

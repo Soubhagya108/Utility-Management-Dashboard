@@ -1,9 +1,34 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Gauge } from "lucide-react";
 import "../App.css";
 import KpiCard from "../components/cards/KpiCard";
+import BaselineIndicator from "../components/common/BaselineIndicator";
 import Sidebar from "../components/layout/Sidebar";
 import { periods, plantData } from "../data/mock/plantData";
+import {
+  approveBaselineDraft,
+  approveDemandConfigurationDraft,
+  createBaselineRevision,
+  initialDemandConfigurations,
+  initialBaselineRecords,
+  saveDemandConfigurationDraft,
+  saveBaselineDraft,
+  getApplicableBaseline,
+} from "../data/mock/baselineData";
+import {
+  getConsumptionReadings as getElectricityConsumptionReadings,
+} from "../data/mock/electricityData";
+import { getWaterConsumptionReadings } from "../data/mock/waterData";
+import { getAirConsumptionReadings } from "../data/mock/compressedAirData";
+import {
+  getGasConsumptionReadings,
+  getGasConfiguration,
+} from "../data/mock/gasData";
+import {
+  baselinePeriodForReportingPeriod,
+  sumValidPeriodReadings,
+} from "../utils/energyIntelligence";
+import { formatNumber } from "../utils/formatters";
 
 const ElectricityPage = lazy(() => import("./ElectricityPage"));
 const WaterPage = lazy(() => import("./WaterPage"));
@@ -29,6 +54,10 @@ function DashboardPage() {
   const [selectedPlant, setSelectedPlant] = useState("Chakan");
   const [selectedPeriod, setSelectedPeriod] = useState("Today");
   const [activePage, setActivePage] = useState("Overview");
+  const [baselineRecords, setBaselineRecords] = useState(initialBaselineRecords);
+  const [demandConfigurations, setDemandConfigurations] = useState(
+    initialDemandConfigurations,
+  );
   const currentPlant = plantData[selectedPlant];
   const isElectricityPage = activePage === "Electricity";
   const isWaterPage = activePage === "Water";
@@ -36,6 +65,71 @@ function DashboardPage() {
   const isGasPage = activePage === "Gas";
   const isReportsPage = activePage === "Reports";
   const isAdminPage = activePage === "Admin";
+  const overviewComparisons = useMemo(() => {
+    const dataByUtility = {
+      Electricity: {
+        category: "Electricity",
+        kpiName: "Energy consumption",
+        unit: "kWh",
+        readings: getElectricityConsumptionReadings(selectedPlant, selectedPeriod),
+        parameter: "energyConsumption",
+      },
+      Water: {
+        category: "Water",
+        kpiName: "Water consumption",
+        unit: "KL",
+        readings: getWaterConsumptionReadings(selectedPlant, selectedPeriod),
+        parameter: "totalVolume",
+      },
+      "Compressed air": {
+        category: "Compressed Air",
+        kpiName: "Air volume consumption",
+        unit: "Nm³",
+        readings: getAirConsumptionReadings(selectedPlant, selectedPeriod),
+        parameter: "airDelivery",
+      },
+      Gas: {
+        category: "Gas",
+        kpiName: "Gas consumption",
+        unit: getGasConfiguration(selectedPlant)?.consumptionUnit ?? "",
+        readings: getGasConsumptionReadings(selectedPlant, selectedPeriod),
+        parameter: "gasConsumption",
+      },
+      Diesel: {
+        category: "Diesel / DG",
+        kpiName: "Diesel consumption",
+        unit: "L",
+        readings: [],
+        parameter: "dieselConsumption",
+      },
+    };
+
+    return Object.fromEntries(
+      Object.entries(dataByUtility).map(([utilityName, data]) => {
+        const actual = sumValidPeriodReadings(
+          data.readings,
+          selectedPeriod,
+          data.parameter,
+        );
+        return [
+          utilityName,
+          {
+            ...actual,
+            unit: data.unit,
+            baselineRecord: getApplicableBaseline({
+              records: baselineRecords,
+              plant: selectedPlant,
+              utilityCategory: data.category,
+              kpiName: data.kpiName,
+              applicablePeriod: baselinePeriodForReportingPeriod(selectedPeriod),
+              engineeringUnit: data.unit,
+              effectiveDate: actual.effectiveDate,
+            }),
+          },
+        ];
+      }),
+    );
+  }, [baselineRecords, selectedPlant, selectedPeriod]);
 
   return (
     <div className="app-shell">
@@ -153,9 +247,29 @@ function DashboardPage() {
               </div>
 
               <div className="kpi-grid">
-                {currentPlant.utilities.map((utility) => (
-                  <KpiCard key={utility.title} {...utility} />
-                ))}
+                {currentPlant.utilities.map((utility) => {
+                  const comparison = overviewComparisons[utility.title];
+                  return (
+                    <div className="overview-utility-card" key={utility.title}>
+                      <KpiCard
+                        {...utility}
+                        value={
+                          comparison.value === null
+                            ? "Unavailable"
+                            : formatNumber(comparison.value, 1)
+                        }
+                        unit={comparison.unit}
+                      />
+                      <BaselineIndicator
+                        compact
+                        actual={comparison.value}
+                        baselineRecord={comparison.baselineRecord}
+                        unit={comparison.unit}
+                        reportingPeriod={selectedPeriod}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </section>
 
@@ -182,6 +296,11 @@ function DashboardPage() {
                   <span>Utility data availability</span>
                   <strong>Demo snapshot</strong>
                   <p>Values are illustrative; live meter availability is not established.</p>
+                </article>
+                <article>
+                  <span>Production-normalized actual</span>
+                  <strong>Unavailable</strong>
+                  <p>No synchronized production series is available for target comparison.</p>
                 </article>
                 <article>
                   <span>Operational alerts</span>
@@ -238,6 +357,8 @@ function DashboardPage() {
             <ElectricityPage
               selectedPlant={selectedPlant}
               reportingPeriod={selectedPeriod}
+              baselineRecords={baselineRecords}
+              demandConfigurations={demandConfigurations}
             />
           </Suspense>
         ) : isWaterPage ? (
@@ -251,6 +372,7 @@ function DashboardPage() {
             <WaterPage
               selectedPlant={selectedPlant}
               reportingPeriod={selectedPeriod}
+              baselineRecords={baselineRecords}
             />
           </Suspense>
         ) : isCompressedAirPage ? (
@@ -264,6 +386,7 @@ function DashboardPage() {
             <CompressedAirPage
               selectedPlant={selectedPlant}
               reportingPeriod={selectedPeriod}
+              baselineRecords={baselineRecords}
             />
           </Suspense>
         ) : isGasPage ? (
@@ -277,6 +400,7 @@ function DashboardPage() {
             <GasPage
               selectedPlant={selectedPlant}
               reportingPeriod={selectedPeriod}
+              baselineRecords={baselineRecords}
             />
           </Suspense>
         ) : isReportsPage ? (
@@ -285,7 +409,34 @@ function DashboardPage() {
           </Suspense>
         ) : isAdminPage ? (
           <Suspense fallback={<section className="module-placeholder">Loading baseline management…</section>}>
-            <BaselineManagementPage selectedPlant={selectedPlant} />
+            <BaselineManagementPage
+              selectedPlant={selectedPlant}
+              baselineRecords={baselineRecords}
+              demandConfigurations={demandConfigurations}
+              onSave={(draft) =>
+                setBaselineRecords((records) => saveBaselineDraft(records, draft))
+              }
+              onApprove={(baselineId) =>
+                setBaselineRecords((records) =>
+                  approveBaselineDraft(records, baselineId),
+                )
+              }
+              onRevise={(baseline) =>
+                setBaselineRecords((records) =>
+                  createBaselineRevision(records, baseline),
+                )
+              }
+              onSaveDemand={(draft) =>
+                setDemandConfigurations((records) =>
+                  saveDemandConfigurationDraft(records, draft),
+                )
+              }
+              onApproveDemand={(configurationId) =>
+                setDemandConfigurations((records) =>
+                  approveDemandConfigurationDraft(records, configurationId),
+                )
+              }
+            />
           </Suspense>
         ) : ["Plant drill-down", "Diesel / DG", "Alerts"].includes(activePage) ? (
           <Suspense fallback={<section className="module-placeholder">Loading configuration…</section>}>

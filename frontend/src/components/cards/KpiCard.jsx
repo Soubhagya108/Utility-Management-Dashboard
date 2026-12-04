@@ -9,10 +9,10 @@ function KpiCard({ title, value, unit, icon: Icon, tone }) {
         <strong>{value}</strong>
         <span>{unit}</span>
       </p>
-      <div className="kpi-footer">
-        <span className="sample-dot" />
-        <span>Illustrative sample</span>
-      </div>
+      {/* <div className="kpi-footer"> */}
+        {/* <span className="sample-dot" /> */}
+        {/* <span>Illustrative sample</span> */}
+      {/* </div> */}
     </article>
   );
 }

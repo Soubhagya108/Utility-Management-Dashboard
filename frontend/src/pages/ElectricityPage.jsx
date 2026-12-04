@@ -4,6 +4,7 @@ import EnergyConsumptionChart from "../components/charts/EnergyConsumptionChart"
 import ElectricalTrendChart from "../components/charts/ElectricalTrendChart";
 import FeederConsumptionChart from "../components/charts/FeederConsumptionChart";
 import QualityStatusBadge from "../components/common/QualityStatusBadge";
+import BaselineIndicator from "../components/common/BaselineIndicator";
 import KpiCard from "../components/cards/KpiCard";
 import ElectricityMeterTable from "../components/tables/ElectricityMeterTable";
 import {
@@ -14,10 +15,23 @@ import {
   getMeterTableRows,
   getPerformanceReadings,
 } from "../data/mock/electricityData";
+import {
+  getApplicableBaseline,
+  getApplicableDemandConfiguration,
+} from "../data/mock/baselineData";
+import {
+  baselinePeriodForReportingPeriod,
+  sumValidPeriodReadings,
+} from "../utils/energyIntelligence";
 import { formatNumber, formatTimestamp } from "../utils/formatters";
 import "./ElectricityPage.css";
 
-function ElectricityPage({ selectedPlant, reportingPeriod }) {
+function ElectricityPage({
+  selectedPlant,
+  reportingPeriod,
+  baselineRecords = [],
+  demandConfigurations = [],
+}) {
   const [selectedFeeders, setSelectedFeeders] = useState({});
   const [measurement, setMeasurement] = useState("kWh");
   const kpis = useMemo(() => getElectricityKpis(selectedPlant), [selectedPlant]);
@@ -56,9 +70,31 @@ function ElectricityPage({ selectedPlant, reportingPeriod }) {
     (feeder) => feeder.feederId === selectedFeederId,
   );
   const chartReadings = measurement === "kWh" ? consumptionReadings : [];
+  const periodEnergyActual = sumValidPeriodReadings(
+    consumptionReadings,
+    reportingPeriod,
+    "energyConsumption",
+  );
+  const energyActual =
+    measurement === "kWh" ? periodEnergyActual : { value: null };
+  const energyBaseline = getApplicableBaseline({
+    records: baselineRecords,
+    plant: selectedPlant,
+    utilityCategory: "Electricity",
+    kpiName: "Energy consumption",
+    applicablePeriod: baselinePeriodForReportingPeriod(reportingPeriod),
+    engineeringUnit: measurement,
+    effectiveDate: periodEnergyActual.effectiveDate,
+  });
   const maximumDemand =
     kpis.find((kpi) => kpi.title === "Maximum Demand")?.value ?? null;
-  const contractDemand = null;
+  const demandConfiguration = getApplicableDemandConfiguration(
+    demandConfigurations,
+    selectedPlant,
+    DEMO_SNAPSHOT_TIMESTAMP.slice(0, 10),
+  );
+  const contractDemand = demandConfiguration?.contractDemandKva ?? null;
+  const demandComparison = { utilization: null, headroom: null };
 
   return (
     <div className="electricity-page">
@@ -116,12 +152,15 @@ function ElectricityPage({ selectedPlant, reportingPeriod }) {
           <span className="chart-unit-label">kVA</span>
         </div>
         <div className="demand-grid">
-          <article><span>Approved contract demand</span><strong>Not configured</strong></article>
-          <article><span>Today's maximum demand</span><strong>{maximumDemand === null ? "Unavailable" : `${formatNumber(maximumDemand, 0)} kVA`}</strong></article>
-          <article><span>Demand utilization</span><strong>{contractDemand === null ? "Unavailable" : `${formatNumber((maximumDemand / contractDemand) * 100, 1)}%`}</strong></article>
-          <article><span>Demand headroom</span><strong>{contractDemand === null ? "Unavailable" : `${formatNumber(contractDemand - maximumDemand, 0)} kVA`}</strong></article>
+          <article><span>Approved contract demand</span><strong>{contractDemand === null ? "Not configured" : `${formatNumber(contractDemand, 1)} kVA`}</strong></article>
+          <article><span>Maximum demand sample</span><strong>{maximumDemand === null ? "Unavailable" : `${formatNumber(maximumDemand, 0)} kVA`}</strong></article>
+          <article><span>Demand utilization</span><strong>{demandComparison.utilization === null ? "Unavailable" : `${formatNumber(demandComparison.utilization, 1)}%`}</strong></article>
+          <article><span>Demand headroom</span><strong>{demandComparison.headroom === null ? "Unavailable" : `${formatNumber(demandComparison.headroom, 0)} kVA`}</strong></article>
+          <article><span>Warning threshold</span><strong>{demandConfiguration?.warningUtilizationPercent == null ? "Not configured" : `${formatNumber(demandConfiguration.warningUtilizationPercent, 1)}% utilization`}</strong></article>
+          <article><span>Critical threshold</span><strong>{demandConfiguration?.criticalUtilizationPercent == null ? "Not configured" : `${formatNumber(demandConfiguration.criticalUtilizationPercent, 1)}% utilization`}</strong></article>
+          <article><span>Configured integration interval</span><strong>{demandConfiguration ? `${demandConfiguration.integrationIntervalMinutes} min` : "Not configured"}</strong></article>
         </div>
-        <p className="demand-note">Maximum demand uses kVA. No warning or critical threshold is configured; this indicator is not confirmed as healthy.</p>
+        <p className="demand-note">Demand uses kVA. The demo maximum-demand sample has no verified integration interval, so utilization and headroom are unavailable even when a contract configuration exists. No limit status is inferred.</p>
       </section>
 
       <section className="electricity-kpi-section" aria-label="Electricity key performance indicators">
@@ -139,6 +178,13 @@ function ElectricityPage({ selectedPlant, reportingPeriod }) {
           ))}
         </div>
       </section>
+
+      <BaselineIndicator
+        actual={energyActual.value}
+        baselineRecord={energyBaseline}
+        unit={measurement}
+        reportingPeriod={reportingPeriod}
+      />
 
       <EnergyConsumptionChart
         readings={chartReadings}

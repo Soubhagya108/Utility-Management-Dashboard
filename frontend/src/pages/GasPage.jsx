@@ -3,6 +3,7 @@ import { Flame } from "lucide-react";
 import KpiCard from "../components/cards/KpiCard";
 import GasMeterTable from "../components/tables/GasMeterTable";
 import QualityStatusBadge from "../components/common/QualityStatusBadge";
+import BaselineIndicator from "../components/common/BaselineIndicator";
 import {
   GasAreaConsumptionChart,
   GasConsumptionComparisonChart,
@@ -17,10 +18,15 @@ import {
   getGasMeterRows,
   getGasPerformanceReadings,
 } from "../data/mock/gasData";
+import { getApplicableBaseline } from "../data/mock/baselineData";
+import {
+  baselinePeriodForReportingPeriod,
+  sumValidPeriodReadings,
+} from "../utils/energyIntelligence";
 import { formatNumber, formatTimestamp } from "../utils/formatters";
 import "./GasPage.css";
 
-function GasPage({ selectedPlant, reportingPeriod }) {
+function GasPage({ selectedPlant, reportingPeriod, baselineRecords = [] }) {
   const [selectedAreas, setSelectedAreas] = useState({});
   const [selectedMeters, setSelectedMeters] = useState({});
   const configuration = getGasConfiguration(selectedPlant);
@@ -40,6 +46,20 @@ function GasPage({ selectedPlant, reportingPeriod }) {
     () => getGasConsumptionReadings(selectedPlant, reportingPeriod),
     [selectedPlant, reportingPeriod],
   );
+  const gasActual = sumValidPeriodReadings(
+    consumptionReadings,
+    reportingPeriod,
+    "gasConsumption",
+  );
+  const gasBaseline = getApplicableBaseline({
+    records: baselineRecords,
+    plant: selectedPlant,
+    utilityCategory: "Gas",
+    kpiName: "Gas consumption",
+    applicablePeriod: baselinePeriodForReportingPeriod(reportingPeriod),
+    engineeringUnit: configuration?.consumptionUnit ?? "",
+    effectiveDate: gasActual.effectiveDate,
+  });
   const flowReadings = useMemo(
     () => getGasPerformanceReadings(selectedPlant, "flowRate"),
     [selectedPlant],
@@ -134,6 +154,13 @@ function GasPage({ selectedPlant, reportingPeriod }) {
           configured, so gas intensity and estimated cost are unavailable.
         </p>
       </section>
+
+      <BaselineIndicator
+        actual={gasActual.value}
+        baselineRecord={gasBaseline}
+        unit={configuration.consumptionUnit}
+        reportingPeriod={reportingPeriod}
+      />
 
       <GasConsumptionComparisonChart
         readings={consumptionReadings}

@@ -3,6 +3,7 @@ import { Gauge, Wind } from "lucide-react";
 import KpiCard from "../components/cards/KpiCard";
 import CompressedAirCompressorTable from "../components/tables/CompressedAirCompressorTable";
 import QualityStatusBadge from "../components/common/QualityStatusBadge";
+import BaselineIndicator from "../components/common/BaselineIndicator";
 import {
   CompressedAirConsumptionChart,
   CompressedAirEfficiencyChart,
@@ -15,6 +16,11 @@ import {
   getCompressedAirKpis,
   getCompressorRows,
 } from "../data/mock/compressedAirData";
+import { getApplicableBaseline } from "../data/mock/baselineData";
+import {
+  baselinePeriodForReportingPeriod,
+  sumValidPeriodReadings,
+} from "../utils/energyIntelligence";
 import { formatNumber, formatTimestamp } from "../utils/formatters";
 import "./CompressedAirPage.css";
 
@@ -24,7 +30,7 @@ function displayReading(value, digits, unit) {
     : `${formatNumber(value, digits)} ${unit}`;
 }
 
-function CompressedAirPage({ selectedPlant, reportingPeriod }) {
+function CompressedAirPage({ selectedPlant, reportingPeriod, baselineRecords = [] }) {
   const [selectedCompressors, setSelectedCompressors] = useState({});
   const kpis = useMemo(
     () => getCompressedAirKpis(selectedPlant, reportingPeriod),
@@ -38,6 +44,20 @@ function CompressedAirPage({ selectedPlant, reportingPeriod }) {
     () => getAirConsumptionReadings(selectedPlant, reportingPeriod),
     [selectedPlant, reportingPeriod],
   );
+  const airActual = sumValidPeriodReadings(
+    consumptionReadings,
+    reportingPeriod,
+    "airDelivery",
+  );
+  const airBaseline = getApplicableBaseline({
+    records: baselineRecords,
+    plant: selectedPlant,
+    utilityCategory: "Compressed Air",
+    kpiName: "Air volume consumption",
+    applicablePeriod: baselinePeriodForReportingPeriod(reportingPeriod),
+    engineeringUnit: "Nm³",
+    effectiveDate: airActual.effectiveDate,
+  });
   const pressureReadings = useMemo(
     () => getAirPerformanceReadings(selectedPlant, "operatingPressure"),
     [selectedPlant],
@@ -114,6 +134,13 @@ function CompressedAirPage({ selectedPlant, reportingPeriod }) {
           samples.
         </p>
       </section>
+
+      <BaselineIndicator
+        actual={airActual.value}
+        baselineRecord={airBaseline}
+        unit="Nm³"
+        reportingPeriod={reportingPeriod}
+      />
 
       <CompressedAirConsumptionChart
         readings={consumptionReadings}
