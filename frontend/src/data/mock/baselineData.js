@@ -8,6 +8,7 @@ export const baselineUtilities = [
   "Compressed Air",
   "Gas",
   "Diesel / DG",
+  "Production",
 ];
 
 export function getApplicableBaseline({

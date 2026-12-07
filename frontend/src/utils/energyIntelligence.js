@@ -9,8 +9,10 @@ export function calculateBaselineComparison(
   thresholds = {},
 ) {
   const actualAvailable = isValidNumber(actual);
+  const baselineConfigured = baseline !== null && baseline !== undefined;
   const baselineAvailable = isValidNumber(baseline);
-  const comparisonAvailable = actualAvailable && baselineAvailable && baseline !== 0;
+  const comparisonAvailable =
+    actualAvailable && baselineAvailable && baseline > 0;
   const absoluteVariance = comparisonAvailable ? actual - baseline : null;
   const percentageVariance = comparisonAvailable
     ? (absoluteVariance / baseline) * 100
@@ -39,9 +41,13 @@ export function calculateBaselineComparison(
     status: !actualAvailable
       ? "Actual unavailable"
       : !baselineAvailable
-        ? "Baseline not configured"
-        : baseline === 0
-          ? "Baseline invalid (zero)"
+        ? baselineConfigured
+          ? "Baseline invalid"
+          : "Baseline not configured"
+        : baseline <= 0
+          ? baseline === 0
+            ? "Baseline invalid (zero)"
+            : "Baseline invalid"
           : direction,
     direction,
     thresholdStatus: getThresholdStatus(actual, thresholds, favourableDirection),
@@ -112,12 +118,8 @@ export function sumValidPeriodReadings(readings, reportingPeriod, parameter) {
       (!parameter || reading.parameter === parameter),
   );
 
-  if (!scopedReadings.length) {
-    return { value: null, effectiveDate: null };
-  }
-
   let periodReadings = scopedReadings;
-  if (reportingPeriod === "Month") {
+  if (reportingPeriod === "Month" && scopedReadings.length) {
     const newest = scopedReadings.reduce((latest, reading) =>
       reading.timestamp > latest.timestamp ? reading : latest,
     );
@@ -127,20 +129,41 @@ export function sumValidPeriodReadings(readings, reportingPeriod, parameter) {
     );
   }
 
-  const validReadings = periodReadings.filter(
+  return summarizeReadings(periodReadings, "sum");
+}
+
+export function averageValidReadings(readings) {
+  return summarizeReadings(readings, "average");
+}
+
+function summarizeReadings(readings, aggregation) {
+  const validReadings = readings.filter(
     (reading) =>
       reading.qualityStatus === "valid" && isValidNumber(reading.value),
   );
-  const latestPeriodDate = periodReadings.reduce(
-    (latest, reading) => reading.timestamp > latest ? reading.timestamp : latest,
-    periodReadings[0].timestamp,
+  const latestPeriodReading = readings.reduce(
+    (latest, reading) =>
+      !latest || reading.timestamp > latest.timestamp ? reading : latest,
+    null,
+  );
+  const staleCount = readings.filter(
+    (reading) => reading.qualityStatus === "stale",
+  ).length;
+  const validTotal = validReadings.reduce(
+    (total, reading) => total + reading.value,
+    0,
   );
 
   return {
-    value: validReadings.length
-      ? validReadings.reduce((total, reading) => total + reading.value, 0)
-      : null,
-    effectiveDate: latestPeriodDate.slice(0, 10),
+    value:
+      validReadings.length === 0
+        ? null
+        : aggregation === "average"
+          ? validTotal / validReadings.length
+          : validTotal,
+    effectiveDate: latestPeriodReading?.timestamp.slice(0, 10) ?? null,
+    qualityStatus: staleCount ? "stale" : validReadings.length ? "valid" : "unavailable",
+    staleCount,
   };
 }
 

@@ -6,17 +6,57 @@ function BaselineIndicator({
   baselineRecord,
   unit,
   reportingPeriod,
+  performanceDirection,
+  qualityStatus,
+  staleCount = 0,
   compact = false,
 }) {
   const baseline = baselineRecord?.baselineValue;
   const thresholds = baselineRecord?.thresholds ?? {};
+  const direction =
+    baselineRecord?.performanceDirection ?? performanceDirection ?? "lower";
   const comparison = calculateBaselineComparison(
     actual,
     baseline,
-    baselineRecord?.performanceDirection ?? "lower",
+    direction,
     thresholds,
   );
-  const hasScale = isValidNumber(actual) && isValidNumber(baseline) && baseline > 0;
+  const hasValidActual = isValidNumber(actual);
+  const hasValidBaseline = isValidNumber(baseline) && baseline > 0;
+  const hasScale = hasValidActual && hasValidBaseline;
+  const hasConfiguredThresholds = Object.values(thresholds).some(isValidNumber);
+  const statusLabel = !hasValidActual
+    ? "Actual unavailable"
+    : !baselineRecord
+      ? "Baseline not configured"
+      : !hasValidBaseline
+        ? "Baseline invalid"
+        : comparison.thresholdStatus;
+  const statusClass = statusLabel.toLowerCase().replaceAll(" ", "-");
+  const thresholdClass = comparison.thresholdStatus.toLowerCase().replaceAll(" ", "-");
+  const fillClass = hasConfiguredThresholds
+    ? comparison.thresholdStatus.toLowerCase()
+    : "unconfigured";
+  const percentage = comparison.targetUtilization;
+  const progressWidth =
+    percentage === null ? 0 : Math.min(Math.max(percentage, 0), 100);
+  const percentageDescription =
+    direction === "higher" ? "of target achieved" : "of target used";
+  const statusDescription = {
+    Normal: direction === "higher"
+      ? comparison.direction === "Favourable"
+        ? "Above minimum requirement"
+        : "Below target; within configured thresholds"
+      : "Within configured thresholds",
+    Warning:
+      direction === "higher"
+        ? "Below warning threshold"
+        : "Warning threshold reached",
+    Critical:
+      direction === "higher"
+        ? "Below critical threshold"
+        : "Critical threshold reached",
+  }[comparison.thresholdStatus] ?? comparison.thresholdStatus;
   const thresholdValues = Object.values(thresholds).filter(isValidNumber);
   const scaleMax = hasScale
     ? Math.max(actual, baseline, ...thresholdValues, 0) * 1.08 || baseline
@@ -25,38 +65,54 @@ function BaselineIndicator({
     ? Math.min((Math.max(0, actual) / scaleMax) * 100, 100)
     : 0;
   const targetPosition = hasScale ? Math.min((baseline / scaleMax) * 100, 100) : null;
-  const statusClass = comparison.thresholdStatus.toLowerCase().replaceAll(" ", "-");
-  const directionClass = comparison.direction.toLowerCase().replaceAll(" ", "-");
-  const fillClass =
-    comparison.thresholdStatus === "Normal" &&
-    comparison.direction === "Unfavourable"
-      ? "warning"
-      : comparison.thresholdStatus === "Thresholds not configured"
-        ? directionClass
-        : statusClass;
 
   if (compact) {
     return (
       <section
         className="baseline-indicator compact"
-        aria-label="Baseline and threshold summary"
+        aria-label={`${direction === "higher" ? "Target achievement" : "Target utilization"} comparison`}
       >
         <div className="baseline-compact-heading">
-          <strong>
-            {baselineRecord
-              ? `Target ${formatNumber(baseline, 2)} ${baselineRecord.engineeringUnit}`
-              : "Baseline not configured"}
-          </strong>
-          {baselineRecord && (
-            <span className={`comparison-status ${directionClass}`}>
-              {comparison.status}
-            </span>
-          )}
+          <div>
+            <span>{reportingPeriod} actual vs target</span>
+            <strong>
+              {baselineRecord
+                ? `Target ${formatNumber(baseline, 2)} ${baselineRecord.engineeringUnit}`
+                : "Baseline not configured"}
+            </strong>
+          </div>
+          <span className={`comparison-status ${statusClass}`}>{statusLabel}</span>
         </div>
-        <p>
-          Actual: {isValidNumber(actual) ? `${formatNumber(actual, 2)} ${unit}` : "Actual unavailable"}
-        </p>
-        <small>Thresholds: {comparison.thresholdStatus}</small>
+        {percentage !== null && (
+          <div className="baseline-compact-utilization">
+            <strong>
+              {`${formatNumber(percentage, 1)}% ${percentageDescription}`}
+            </strong>
+            {hasConfiguredThresholds && <span>{statusDescription}</span>}
+          </div>
+        )}
+        {percentage !== null && (
+          <div
+            className="baseline-compact-progress"
+            role="progressbar"
+            aria-label={`${formatNumber(percentage, 1)}% ${percentageDescription}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressWidth}
+          >
+            <div
+              className={`baseline-compact-progress-fill ${fillClass}`}
+              style={{ width: `${progressWidth}%` }}
+            />
+            <span className="baseline-compact-target-marker" />
+          </div>
+        )}
+        {qualityStatus === "stale" && (
+          <small className="baseline-data-quality">
+            Stale reading{staleCount === 1 ? "" : "s"} excluded from actual
+            {staleCount ? ` (${staleCount})` : ""}
+          </small>
+        )}
       </section>
     );
   }
@@ -71,8 +127,8 @@ function BaselineIndicator({
           <p className="electricity-kicker">TARGET &amp; THRESHOLDS</p>
           <h3>{baselineRecord?.kpiName ?? "Consumption target"}</h3>
         </div>
-        <span className={`comparison-status ${directionClass}`}>
-          {comparison.status}
+        <span className={`comparison-status ${statusClass}`}>
+          {statusLabel}
         </span>
       </header>
 
@@ -85,6 +141,12 @@ function BaselineIndicator({
               : "Actual unavailable"}
           </strong>
         </div>
+        {qualityStatus === "stale" && (
+          <p className="baseline-data-quality">
+            Stale readings were excluded from the actual
+            {staleCount ? ` (${staleCount})` : ""}.
+          </p>
+        )}
         <div>
           <span>Approved target</span>
           <strong>
@@ -124,9 +186,7 @@ function BaselineIndicator({
 
       <div className="baseline-metrics">
         <span>
-          {!baselineRecord
-            ? "Target utilization"
-            : baselineRecord.performanceDirection === "higher"
+          {direction === "higher"
               ? "Target achieved"
               : "Target consumed"}
           <strong>
@@ -139,7 +199,7 @@ function BaselineIndicator({
           Allowance remaining
           <strong>
             {comparison.remainingAllowance === null
-              ? baselineRecord?.performanceDirection === "higher"
+              ? direction === "higher"
                 ? "Not applicable"
                 : "Unavailable"
               : comparison.remainingAllowance < 0
@@ -149,7 +209,7 @@ function BaselineIndicator({
         </span>
         <span>
           Threshold status
-          <strong className={`threshold-label ${statusClass}`}>
+          <strong className={`threshold-label ${thresholdClass}`}>
             {comparison.thresholdStatus}
           </strong>
         </span>

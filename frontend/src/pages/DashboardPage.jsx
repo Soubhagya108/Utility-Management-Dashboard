@@ -1,5 +1,5 @@
-import { lazy, Suspense, useMemo, useState } from "react";
-import { Gauge } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Activity, Gauge, Menu } from "lucide-react";
 import "../App.css";
 import KpiCard from "../components/cards/KpiCard";
 import BaselineIndicator from "../components/common/BaselineIndicator";
@@ -14,9 +14,12 @@ import {
   saveDemandConfigurationDraft,
   saveBaselineDraft,
   getApplicableBaseline,
+  getApplicableDemandConfiguration,
 } from "../data/mock/baselineData";
 import {
+  DEMO_SNAPSHOT_TIMESTAMP,
   getConsumptionReadings as getElectricityConsumptionReadings,
+  getPerformanceReadings,
 } from "../data/mock/electricityData";
 import { getWaterConsumptionReadings } from "../data/mock/waterData";
 import { getAirConsumptionReadings } from "../data/mock/compressedAirData";
@@ -25,44 +28,79 @@ import {
   getGasConfiguration,
 } from "../data/mock/gasData";
 import {
+  averageValidReadings,
+  calculateBaselineComparison,
   baselinePeriodForReportingPeriod,
   sumValidPeriodReadings,
 } from "../utils/energyIntelligence";
 import { formatNumber } from "../utils/formatters";
+import { getUtilityMeterRecords } from "../data/managementData";
 
 const ElectricityPage = lazy(() => import("./ElectricityPage"));
 const WaterPage = lazy(() => import("./WaterPage"));
 const CompressedAirPage = lazy(() => import("./CompressedAirPage"));
 const GasPage = lazy(() => import("./GasPage"));
+const ProductionPage = lazy(() =>
+  import("./OperationsPages").then((module) => ({
+    default: module.ProductionPage,
+  })),
+);
+const PlantDrilldownPage = lazy(() =>
+  import("./OperationsPages").then((module) => ({
+    default: module.PlantDrilldownPage,
+  })),
+);
+const DieselPage = lazy(() =>
+  import("./OperationsPages").then((module) => ({
+    default: module.DieselPage,
+  })),
+);
+const AlertsPage = lazy(() =>
+  import("./OperationsPages").then((module) => ({
+    default: module.AlertsPage,
+  })),
+);
+const ReportsPage = lazy(() =>
+  import("./OperationsPages").then((module) => ({
+    default: module.ReportsPage,
+  })),
+);
 const BaselineManagementPage = lazy(() =>
   import("./ManagementPages").then((module) => ({
     default: module.BaselineManagementPage,
   })),
 );
-const ReportsPage = lazy(() =>
-  import("./ManagementPages").then((module) => ({
-    default: module.ReportsPage,
-  })),
-);
-const EmptyManagementPage = lazy(() =>
-  import("./ManagementPages").then((module) => ({
-    default: module.EmptyManagementPage,
-  })),
-);
-
 function DashboardPage() {
   const [selectedPlant, setSelectedPlant] = useState("Chakan");
   const [selectedPeriod, setSelectedPeriod] = useState("Today");
   const [activePage, setActivePage] = useState("Overview");
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
+    () => localStorage.getItem("utility-dashboard-sidebar-collapsed") === "true",
+  );
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [baselineRecords, setBaselineRecords] = useState(initialBaselineRecords);
   const [demandConfigurations, setDemandConfigurations] = useState(
     initialDemandConfigurations,
   );
+  useEffect(() => {
+    localStorage.setItem(
+      "utility-dashboard-sidebar-collapsed",
+      String(isSidebarCollapsed),
+    );
+  }, [isSidebarCollapsed]);
+  const handleSidebarNavigate = (page) => {
+    setActivePage(page);
+    setIsMobileSidebarOpen(false);
+  };
   const currentPlant = plantData[selectedPlant];
   const isElectricityPage = activePage === "Electricity";
   const isWaterPage = activePage === "Water";
   const isCompressedAirPage = activePage === "Compressed air";
   const isGasPage = activePage === "Gas";
+  const isProductionPage = activePage === "Production & efficiency";
+  const isDrilldownPage = activePage === "Plant drill-down";
+  const isDieselPage = activePage === "Diesel / DG";
+  const isAlertsPage = activePage === "Alerts";
   const isReportsPage = activePage === "Reports";
   const isAdminPage = activePage === "Admin";
   const overviewComparisons = useMemo(() => {
@@ -123,20 +161,128 @@ function DashboardPage() {
               kpiName: data.kpiName,
               applicablePeriod: baselinePeriodForReportingPeriod(selectedPeriod),
               engineeringUnit: data.unit,
-              effectiveDate: actual.effectiveDate,
+              effectiveDate:
+                actual.effectiveDate ?? DEMO_SNAPSHOT_TIMESTAMP.slice(0, 10),
             }),
           },
         ];
       }),
     );
   }, [baselineRecords, selectedPlant, selectedPeriod]);
+  const powerFactorComparison = useMemo(() => {
+    const actual =
+      selectedPeriod === "Today"
+        ? averageValidReadings(getPerformanceReadings(selectedPlant, "powerFactor"))
+        : averageValidReadings([]);
+
+    return {
+      ...actual,
+      unit: "ratio",
+      baselineRecord: getApplicableBaseline({
+        records: baselineRecords,
+        plant: selectedPlant,
+        utilityCategory: "Electricity",
+        kpiName: "Power Factor",
+        applicablePeriod: baselinePeriodForReportingPeriod(selectedPeriod),
+        engineeringUnit: "ratio",
+        effectiveDate:
+          actual.effectiveDate ?? DEMO_SNAPSHOT_TIMESTAMP.slice(0, 10),
+      }),
+    };
+  }, [baselineRecords, selectedPlant, selectedPeriod]);
+  const productionComparisons = useMemo(() => {
+    const effectiveDate = DEMO_SNAPSHOT_TIMESTAMP.slice(0, 10);
+    const applicablePeriod = baselinePeriodForReportingPeriod(selectedPeriod);
+
+    return {
+      production: {
+        value: null,
+        unit: "units",
+        qualityStatus: "unavailable",
+        baselineRecord: getApplicableBaseline({
+          records: baselineRecords,
+          plant: selectedPlant,
+          utilityCategory: "Production",
+          kpiName: "Production quantity",
+          applicablePeriod,
+          engineeringUnit: "units",
+          effectiveDate,
+        }),
+      },
+      intensity: {
+        value: null,
+        unit: "kWh/unit",
+        qualityStatus: "unavailable",
+        baselineRecord: getApplicableBaseline({
+          records: baselineRecords,
+          plant: selectedPlant,
+          utilityCategory: "Electricity",
+          kpiName: "Electricity consumption per production unit",
+          applicablePeriod,
+          engineeringUnit: "kWh/unit",
+          effectiveDate,
+          methodology: "Production-normalized baseline",
+        }),
+      },
+    };
+  }, [baselineRecords, selectedPlant, selectedPeriod]);
+  const configuredBaselineCount = Object.values(overviewComparisons).filter(
+    (comparison) => comparison.baselineRecord,
+  ).length;
+  const applicableDemandConfiguration = getApplicableDemandConfiguration(
+    demandConfigurations,
+    selectedPlant,
+    DEMO_SNAPSHOT_TIMESTAMP.slice(0, 10),
+  );
+  const availableUtilityCount = Object.values(overviewComparisons).filter(
+    (comparison) => comparison.value !== null,
+  ).length;
+  const utilityQualityExceptions = getUtilityMeterRecords(
+    selectedPlant,
+    selectedPeriod,
+  ).filter((record) => record.qualityStatus !== "valid").length;
+  const thresholdExceptions = [
+    ...Object.values(overviewComparisons),
+    powerFactorComparison,
+  ].filter(
+    (comparison) => {
+      if (!comparison.baselineRecord || comparison.value === null) {
+        return false;
+      }
+      const result = calculateBaselineComparison(
+        comparison.value,
+        comparison.baselineRecord.baselineValue,
+        comparison.baselineRecord.performanceDirection,
+        comparison.baselineRecord.thresholds,
+      );
+      return ["Warning", "Critical"].includes(result.thresholdStatus);
+    },
+  ).length;
 
   return (
     <div className="app-shell">
-      <Sidebar activePage={activePage} setActivePage={setActivePage} />
+      <Sidebar
+        activePage={activePage}
+        setActivePage={handleSidebarNavigate}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapse={() => setIsSidebarCollapsed((collapsed) => !collapsed)}
+        isMobileOpen={isMobileSidebarOpen}
+        onCloseMobile={() => setIsMobileSidebarOpen(false)}
+      />
 
       <main className="main-content">
         <header className="topbar">
+          <button
+            className="mobile-nav-toggle"
+            type="button"
+            aria-label="Open navigation"
+            aria-expanded={isMobileSidebarOpen}
+            aria-controls="main-navigation"
+            onClick={() => setIsMobileSidebarOpen(true)}
+          >
+            <Menu size={18} aria-hidden="true" />
+            <span>Menu</span>
+          </button>
           <div className="page-heading">
             <p className="eyebrow">
               {isWaterPage
@@ -145,6 +291,8 @@ function DashboardPage() {
                   ? "INDUSTRIAL AIR SYSTEM MANAGEMENT"
                   : isGasPage
                     ? "INDUSTRIAL GAS MANAGEMENT"
+                  : isProductionPage
+                    ? "PRODUCTION & EFFICIENCY"
                   : isReportsPage
                     ? "UTILITY REPORTING"
                   : isAdminPage
@@ -162,6 +310,14 @@ function DashboardPage() {
                       ? "Compressed Air Management"
                       : isGasPage
                         ? "Gas Management"
+                        : isProductionPage
+                          ? "Production & efficiency"
+                          : isDrilldownPage
+                            ? "Plant drill-down"
+                          : isDieselPage
+                            ? "Diesel / DG Management"
+                            : isAlertsPage
+                              ? "Alerts and exceptions"
                         : isReportsPage
                           ? "Management reports"
                         : isAdminPage
@@ -177,6 +333,14 @@ function DashboardPage() {
                     ? "Monitor compressed-air consumption, pressure and compressor performance across your selected plant."
                   : isGasPage
                     ? "Monitor configured gas consumption, flow and pressure across your selected plant."
+                  : isProductionPage
+                    ? "Review the available production snapshot and identify missing production, sales and synchronization data."
+                    : isDrilldownPage
+                      ? "Inspect the available demo meter hierarchy, equipment readings, quality and trends."
+                    : isDieselPage
+                      ? "Review Diesel / DG monitoring readiness without inferring unavailable fuel or generation readings."
+                    : isAlertsPage
+                      ? "Review demo data-quality exceptions and applicable baseline-threshold alerts."
                   : isReportsPage
                     ? "Configure report context, preview available demo data and export supported CSV files."
                   : isAdminPage
@@ -266,10 +430,35 @@ function DashboardPage() {
                         baselineRecord={comparison.baselineRecord}
                         unit={comparison.unit}
                         reportingPeriod={selectedPeriod}
+                        qualityStatus={comparison.qualityStatus}
+                        staleCount={comparison.staleCount}
                       />
                     </div>
                   );
                 })}
+                <div className="overview-utility-card" key="Power Factor">
+                  <KpiCard
+                    title="Power factor"
+                    value={
+                      powerFactorComparison.value === null
+                        ? "Unavailable"
+                        : formatNumber(powerFactorComparison.value, 3)
+                    }
+                    unit={powerFactorComparison.unit}
+                    icon={Activity}
+                    tone="amber"
+                  />
+                  <BaselineIndicator
+                    compact
+                    actual={powerFactorComparison.value}
+                    baselineRecord={powerFactorComparison.baselineRecord}
+                    unit={powerFactorComparison.unit}
+                    reportingPeriod={selectedPeriod}
+                    performanceDirection="higher"
+                    qualityStatus={powerFactorComparison.qualityStatus}
+                    staleCount={powerFactorComparison.staleCount}
+                  />
+                </div>
               </div>
             </section>
 
@@ -283,19 +472,29 @@ function DashboardPage() {
               </div>
               <div className="indicator-grid">
                 <article>
-                  <span>Baseline vs actual</span>
-                  <strong>Not configured</strong>
-                  <p>No approved baseline is available for the displayed utilities.</p>
+                  <span>Utility baselines</span>
+                  <strong>{configuredBaselineCount} of 5 configured</strong>
+                  <p>
+                    Approved targets matching the selected plant and reporting period.
+                  </p>
                 </article>
                 <article>
                   <span>Contract demand</span>
-                  <strong>Not configured</strong>
-                  <p>Demand utilization cannot be calculated safely.</p>
+                  <strong>
+                    {applicableDemandConfiguration ? "Configured" : "Not configured"}
+                  </strong>
+                  <p>
+                    Demand utilization remains unavailable without a verified sample
+                    integration interval.
+                  </p>
                 </article>
                 <article>
                   <span>Utility data availability</span>
-                  <strong>Demo snapshot</strong>
-                  <p>Values are illustrative; live meter availability is not established.</p>
+                  <strong>{availableUtilityCount} of 5 utilities available</strong>
+                  <p>
+                    Available means a valid demo period total exists; this is not
+                    live meter health.
+                  </p>
                 </article>
                 <article>
                   <span>Production-normalized actual</span>
@@ -304,8 +503,13 @@ function DashboardPage() {
                 </article>
                 <article>
                   <span>Operational alerts</span>
-                  <strong>No configured rules</strong>
-                  <p>No active alert or open action is presented as confirmed.</p>
+                  <strong>
+                    {utilityQualityExceptions + thresholdExceptions} demo exceptions
+                  </strong>
+                  <p>
+                    Derived from sample data quality and applicable configured
+                    thresholds; no live alert service is connected.
+                  </p>
                 </article>
               </div>
             </section>
@@ -314,7 +518,7 @@ function DashboardPage() {
               <div className="section-heading">
                 <div>
                   <p className="section-kicker">OPERATING CONTEXT</p>
-                  <h2 id="production-heading">Production snapshot</h2>
+                  <h2 id="production-heading">Production &amp; energy intensity</h2>
                 </div>
                 <span className="sample-tag">Illustrative</span>
               </div>
@@ -325,22 +529,56 @@ function DashboardPage() {
                     <Gauge size={20} aria-hidden="true" />
                   </span>
                   <div>
-                    <h3>Production &amp; energy intensity</h3>
-                    <p>Sample figures for interface preview only</p>
+                    <h3>Selected-period comparison · {selectedPeriod}</h3>
+                    <p>
+                      Production readings are not synchronized with utility data;
+                      no production values are inferred.
+                    </p>
                   </div>
                 </div>
                 <div className="production-metrics">
                   <div className="production-metric">
-                    <span>Total production</span>
-                    <strong>{currentPlant.production}<small> units</small></strong>
+                    <span>Production quantity · {selectedPeriod}</span>
+                    <strong>Unavailable<small> units</small></strong>
+                    <BaselineIndicator
+                      compact
+                      actual={productionComparisons.production.value}
+                      baselineRecord={productionComparisons.production.baselineRecord}
+                      unit={productionComparisons.production.unit}
+                      reportingPeriod={selectedPeriod}
+                      performanceDirection="higher"
+                      qualityStatus={productionComparisons.production.qualityStatus}
+                    />
                   </div>
                   <div className="production-metric">
-                    <span>Electricity consumption</span>
-                    <strong>{currentPlant.electricity}<small> kWh</small></strong>
+                    <span>Electricity consumption · {selectedPeriod}</span>
+                    <strong>
+                      {overviewComparisons.Electricity.value === null
+                        ? "Unavailable"
+                        : formatNumber(overviewComparisons.Electricity.value, 1)}
+                      <small> kWh</small>
+                    </strong>
+                    <BaselineIndicator
+                      compact
+                      actual={overviewComparisons.Electricity.value}
+                      baselineRecord={overviewComparisons.Electricity.baselineRecord}
+                      unit={overviewComparisons.Electricity.unit}
+                      reportingPeriod={selectedPeriod}
+                      qualityStatus={overviewComparisons.Electricity.qualityStatus}
+                      staleCount={overviewComparisons.Electricity.staleCount}
+                    />
                   </div>
                   <div className="production-metric">
-                    <span>Energy per unit</span>
-                    <strong>{currentPlant.energyPerUnit}<small> kWh/unit</small></strong>
+                    <span>Electricity per production unit · {selectedPeriod}</span>
+                    <strong>Unavailable<small> kWh/unit</small></strong>
+                    <BaselineIndicator
+                      compact
+                      actual={productionComparisons.intensity.value}
+                      baselineRecord={productionComparisons.intensity.baselineRecord}
+                      unit={productionComparisons.intensity.unit}
+                      reportingPeriod={selectedPeriod}
+                      qualityStatus={productionComparisons.intensity.qualityStatus}
+                    />
                   </div>
                 </div>
               </div>
@@ -403,13 +641,40 @@ function DashboardPage() {
               baselineRecords={baselineRecords}
             />
           </Suspense>
+        ) : isProductionPage ? (
+          <Suspense fallback={<section className="module-placeholder">Loading production analysis…</section>}>
+            <ProductionPage selectedPlant={selectedPlant} />
+          </Suspense>
+        ) : isDrilldownPage ? (
+          <Suspense fallback={<section className="module-placeholder">Loading plant drill-down…</section>}>
+            <PlantDrilldownPage
+              selectedPlant={selectedPlant}
+              reportingPeriod={selectedPeriod}
+            />
+          </Suspense>
+        ) : isDieselPage ? (
+          <Suspense fallback={<section className="module-placeholder">Loading Diesel / DG…</section>}>
+            <DieselPage />
+          </Suspense>
+        ) : isAlertsPage ? (
+          <Suspense fallback={<section className="module-placeholder">Loading alerts…</section>}>
+            <AlertsPage
+              selectedPlant={selectedPlant}
+              reportingPeriod={selectedPeriod}
+              baselineRecords={baselineRecords}
+            />
+          </Suspense>
         ) : isReportsPage ? (
           <Suspense fallback={<section className="module-placeholder">Loading reports…</section>}>
-            <ReportsPage selectedPlant={selectedPlant} />
+            <ReportsPage
+              selectedPlant={selectedPlant}
+              reportingPeriod={selectedPeriod}
+            />
           </Suspense>
         ) : isAdminPage ? (
           <Suspense fallback={<section className="module-placeholder">Loading baseline management…</section>}>
             <BaselineManagementPage
+              key={selectedPlant}
               selectedPlant={selectedPlant}
               baselineRecords={baselineRecords}
               demandConfigurations={demandConfigurations}
@@ -437,25 +702,6 @@ function DashboardPage() {
                 )
               }
             />
-          </Suspense>
-        ) : ["Plant drill-down", "Diesel / DG", "Alerts"].includes(activePage) ? (
-          <Suspense fallback={<section className="module-placeholder">Loading configuration…</section>}>
-            {activePage === "Plant drill-down" ? (
-              <EmptyManagementPage
-                title="Live single-line diagram unavailable"
-                description="No validated electrical topology or feeder hierarchy is configured. Meter IDs and live telemetry must be confirmed before this module can display plant infrastructure."
-              />
-            ) : activePage === "Diesel / DG" ? (
-              <EmptyManagementPage
-                title="Diesel / DG monitoring not configured"
-                description="No approved diesel consumption or DG operating data is available. Stock levels are not diesel consumption."
-              />
-            ) : (
-              <EmptyManagementPage
-                title="Operational alerts unavailable"
-                description="No live alert rules or approved alarm thresholds are configured."
-              />
-            )}
           </Suspense>
         ) : (
           <section className="module-placeholder" aria-live="polite">

@@ -1,16 +1,49 @@
-# React + Vite
+# Utility Management Dashboard
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Industrial utility-monitoring frontend built with React and Vite. The current
+application is a management/demo prototype backed by illustrative sample data;
+it has no connected backend, live meter telemetry, or production authentication.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```sh
+npm install
+npm run dev
+```
 
-## React Compiler
+From the `frontend` directory, the available checks are:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```sh
+npm test
+npm run lint
+npm run build
+```
 
-## Expanding the ESLint configuration
+## Frontend modules
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- **Overview:** utility KPIs, baseline summaries, and management/data status.
+- **Utilities:** Electricity, Water, Compressed Air, Gas, and a Diesel/DG
+  configuration-required state.
+- **Operations:** production/sales readiness and demo plant/equipment
+  drill-down.
+- **Management:** demo data-quality/threshold alerts, report preview and CSV
+  export, and in-memory baseline and demand configuration.
+
+All demo readings, equipment labels, and plant mappings must be treated as
+illustrative, not as verified plant data. Baseline/demand edits and alert
+acknowledgement/resolution are page/session-memory interactions and are not
+persistent or authoritative. Unsupported measurements remain unavailable rather
+than being inferred or replaced with zero.
+
+## Source layout
+
+- `src/pages/` contains pages and application flows.
+- `src/components/` contains shared dashboard, chart, table, and status UI.
+- `src/data/mock/` contains illustrative utility datasets.
+- `src/data/managementData.js` normalizes existing mock data for management
+  pages and drill-down views.
+- `src/utils/` contains calculation, formatting, and CSV serialization helpers.
+
+Future FastAPI integration requirements and proposed data contracts are
+documented in
+[`../docs/frontend-backend-integration-readiness.md`](../docs/frontend-backend-integration-readiness.md).

@@ -1,4 +1,5 @@
 import {
+  Activity,
   Bell,
   Droplet,
   FileText,
@@ -6,8 +7,11 @@ import {
   Fuel,
   LayoutDashboard,
   Network,
+  PanelLeftClose,
+  PanelLeftOpen,
   ShieldCheck,
   Wind,
+  X,
   Zap,
 } from "lucide-react";
 
@@ -16,6 +20,7 @@ const menuGroups = [
     label: "OPERATIONS",
     items: [
       { name: "Overview", icon: LayoutDashboard },
+      { name: "Production & efficiency", icon: Activity },
       { name: "Plant drill-down", icon: Network },
     ],
   },
@@ -39,56 +44,109 @@ const menuGroups = [
   },
 ];
 
-function Sidebar({ activePage, setActivePage }) {
+function Sidebar({
+  activePage,
+  setActivePage,
+  isCollapsed,
+  onToggleCollapse,
+  isMobileOpen,
+  onCloseMobile,
+}) {
   return (
-    <aside className="sidebar">
-      <button
-        className="brand"
-        type="button"
-        onClick={() => setActivePage("Overview")}
+    <>
+      {isMobileOpen && (
+        <button
+          className="sidebar-backdrop"
+          type="button"
+          aria-label="Close navigation"
+          onClick={onCloseMobile}
+        />
+      )}
+      <aside
+        className={`sidebar${isCollapsed ? " is-collapsed" : ""}${isMobileOpen ? " is-mobile-open" : ""}`}
+        aria-label="Sidebar"
       >
-        <span className="brand-mark" aria-hidden="true">
-          U
-        </span>
-        <span className="brand-copy">
-          <strong>Utility<span>Monitor</span></strong>
-          <small>INDUSTRIAL EMS</small>
-        </span>
-      </button>
+        <div className="sidebar-brand-row">
+          <button
+            className="brand"
+            type="button"
+            title="UtilityMonitor"
+            onClick={() => setActivePage("Overview")}
+          >
+            <span className="brand-mark" aria-hidden="true">
+              U
+            </span>
+            <span className="brand-copy">
+              <strong>Utility<span>Monitor</span></strong>
+              <small>INDUSTRIAL EMS</small>
+            </span>
+          </button>
+          <button
+            className="sidebar-toggle"
+            type="button"
+            aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!isCollapsed}
+            aria-controls="main-navigation"
+            title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={onToggleCollapse}
+          >
+            {isCollapsed ? (
+              <PanelLeftOpen size={18} aria-hidden="true" />
+            ) : (
+              <PanelLeftClose size={18} aria-hidden="true" />
+            )}
+          </button>
+          <button
+            className="sidebar-mobile-close"
+            type="button"
+            aria-label="Close navigation"
+            onClick={onCloseMobile}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
 
-      <nav className="sidebar-nav" aria-label="Main navigation" tabIndex={0}>
-        {menuGroups.map((group) => (
-          <div className="nav-group" key={group.label}>
-            <p className="menu-heading">{group.label}</p>
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const isActive = activePage === item.name;
+        <nav
+          className="sidebar-nav"
+          id="main-navigation"
+          aria-label="Main navigation"
+          tabIndex={0}
+        >
+          {menuGroups.map((group) => (
+            <div className="nav-group" key={group.label}>
+              <p className="menu-heading">{group.label}</p>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = activePage === item.name;
 
-              return (
-                <button
-                  key={item.name}
-                  type="button"
-                  className={`nav-link${isActive ? " active" : ""}`}
-                  aria-current={isActive ? "page" : undefined}
-                  onClick={() => setActivePage(item.name)}
-                >
-                  <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
-                  <span>{item.name}</span>
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </nav>
+                return (
+                  <button
+                    key={item.name}
+                    type="button"
+                    className={`nav-link${isActive ? " active" : ""}`}
+                    aria-label={item.name}
+                    aria-current={isActive ? "page" : undefined}
+                    title={item.name}
+                    onClick={() => setActivePage(item.name)}
+                  >
+                    <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
+                    <span>{item.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
 
-      <div className="sidebar-footer">
-        <span className="demo-status-dot" />
-        <span>
-          <strong>Demo environment</strong>
-          <small>No live meters connected</small>
-        </span>
-      </div>
-    </aside>
+        <div className="sidebar-footer" title="Demo environment — no live meters connected">
+          <span className="demo-status-dot" />
+          <span>
+            <strong>Demo environment</strong>
+            <small>No live meters connected</small>
+          </span>
+        </div>
+      </aside>
+    </>
   );
 }
 
