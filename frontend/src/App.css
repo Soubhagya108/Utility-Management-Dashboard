@@ -1544,7 +1544,7 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 850px) {
   .app-shell {
     flex-direction: column;
   }

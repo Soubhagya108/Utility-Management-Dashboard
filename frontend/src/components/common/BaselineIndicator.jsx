@@ -74,14 +74,18 @@ function BaselineIndicator({
       >
         <div className="baseline-compact-heading">
           <div>
-            <span>{reportingPeriod} actual vs target</span>
+            <span>{reportingPeriod} · actual vs baseline</span>
             <strong>
               {baselineRecord
-                ? `Target ${formatNumber(baseline, 2)} ${baselineRecord.engineeringUnit}`
-                : "Baseline not configured"}
+                ? hasValidBaseline
+                  ? `Baseline: ${formatNumber(baseline, 2)} ${baselineRecord.engineeringUnit}`
+                  : "Baseline: Invalid"
+                : "Baseline: Not configured"}
             </strong>
           </div>
-          <span className={`comparison-status ${statusClass}`}>{statusLabel}</span>
+          {statusLabel !== "Baseline not configured" && (
+            <span className={`comparison-status ${statusClass}`}>{statusLabel}</span>
+          )}
         </div>
         {percentage !== null && (
           <div className="baseline-compact-utilization">

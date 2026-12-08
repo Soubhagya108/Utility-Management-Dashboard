@@ -418,6 +418,7 @@ function DashboardPage() {
                     <div className="overview-utility-card" key={utility.title}>
                       <KpiCard
                         {...utility}
+                        reportingPeriod={selectedPeriod}
                         value={
                           comparison.value === null
                             ? "Unavailable"
@@ -440,6 +441,7 @@ function DashboardPage() {
                 <div className="overview-utility-card" key="Power Factor">
                   <KpiCard
                     title="Power factor"
+                    reportingPeriod={selectedPeriod}
                     value={
                       powerFactorComparison.value === null
                         ? "Unavailable"
@@ -656,6 +658,7 @@ function DashboardPage() {
             <PlantDrilldownPage
               selectedPlant={selectedPlant}
               reportingPeriod={selectedPeriod}
+              onNavigate={handleSidebarNavigate}
             />
           </Suspense>
         ) : isDieselPage ? (

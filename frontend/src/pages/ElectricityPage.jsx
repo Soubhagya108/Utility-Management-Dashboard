@@ -174,6 +174,7 @@ function ElectricityPage({
             <KpiCard
               key={kpi.title}
               {...kpi}
+              reportingPeriod={reportingPeriod}
               value={formatNumber(kpi.value, kpi.precision)}
             />
           ))}

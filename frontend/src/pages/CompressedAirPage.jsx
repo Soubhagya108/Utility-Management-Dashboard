@@ -120,6 +120,7 @@ function CompressedAirPage({ selectedPlant, reportingPeriod, baselineRecords = [
             <KpiCard
               key={kpi.title}
               {...kpi}
+              reportingPeriod={reportingPeriod}
               value={
                 kpi.value === null
                   ? "Unavailable"

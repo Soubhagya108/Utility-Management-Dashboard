@@ -26,6 +26,7 @@ import { formatNumber, formatTimestamp } from "../utils/formatters";
 import { serializeCsv } from "../utils/csv";
 import QualityStatusBadge from "../components/common/QualityStatusBadge";
 import HistoricalConsumptionAnalytics from "../components/charts/HistoricalConsumptionAnalytics";
+import LiveSld from "../components/sld/LiveSld";
 import "./OperationsPages.css";
 
 const reportDefinitions = [
@@ -250,7 +251,12 @@ export function ProductionPage({ selectedPlant }) {
   );
 }
 
-export function PlantDrilldownPage({ selectedPlant, reportingPeriod }) {
+export function PlantDrilldownPage({
+  selectedPlant,
+  reportingPeriod,
+  onNavigate,
+}) {
+  const [activeView, setActiveView] = useState("hierarchy");
   const [utilityFilter, setUtilityFilter] = useState("All");
   const [areaFilter, setAreaFilter] = useState("All");
   const [selectedEquipment, setSelectedEquipment] = useState("");
@@ -298,9 +304,58 @@ export function PlantDrilldownPage({ selectedPlant, reportingPeriod }) {
             meter and equipment mappings
           </p>
         </div>
-        <span className="operations-demo-label">Line hierarchy not configured</span>
+        <span className="operations-demo-label">
+          {activeView === "sld" ? "Illustrative SLD" : "Line hierarchy not configured"}
+        </span>
       </section>
 
+      <div className="drilldown-view-tabs" role="tablist" aria-label="Plant drill-down views">
+        <button
+          id="drilldown-hierarchy-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeView === "hierarchy"}
+          aria-controls="drilldown-hierarchy-panel"
+          className={activeView === "hierarchy" ? "selected" : ""}
+          onClick={() => setActiveView("hierarchy")}
+        >
+          Equipment hierarchy
+        </button>
+        <button
+          id="drilldown-sld-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeView === "sld"}
+          aria-controls="drilldown-sld-panel"
+          className={activeView === "sld" ? "selected" : ""}
+          onClick={() => setActiveView("sld")}
+        >
+          Live SLD
+        </button>
+      </div>
+
+      <div
+          id="drilldown-sld-panel"
+          role="tabpanel"
+          aria-labelledby="drilldown-sld-tab"
+          hidden={activeView !== "sld"}
+        >
+        {activeView === "sld" && (
+          <LiveSld
+            key={selectedPlant}
+            selectedPlant={selectedPlant}
+            onNavigate={onNavigate}
+          />
+        )}
+      </div>
+      <div
+        id="drilldown-hierarchy-panel"
+        role="tabpanel"
+        aria-labelledby="drilldown-hierarchy-tab"
+        hidden={activeView !== "hierarchy"}
+      >
+      {activeView === "hierarchy" && (
+      <>
       <section className="operations-panel">
         <div className="operations-filter-row">
           <label>
@@ -336,7 +391,7 @@ export function PlantDrilldownPage({ selectedPlant, reportingPeriod }) {
         </p>
 
         {records.length ? (
-          <div className="operations-table-wrap">
+          <div className="operations-table-wrap hierarchy-table-scroll">
             <table className="operations-table">
               <thead>
                 <tr>
@@ -419,6 +474,9 @@ export function PlantDrilldownPage({ selectedPlant, reportingPeriod }) {
           </p>
         )}
       </section>
+      </>
+      )}
+      </div>
     </div>
   );
 }

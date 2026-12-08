@@ -1,0 +1,977 @@
+.app-shell {
+  color: var(--color-text);
+  background: var(--color-background);
+  font-family: var(--font-sans);
+}
+
+.sidebar {
+  flex-basis: 248px;
+  padding: 24px 16px 18px;
+}
+
+.sidebar-brand-row {
+  margin-bottom: 28px;
+}
+
+.brand-mark {
+  border-radius: 10px;
+}
+
+.brand-copy strong,
+.page-heading h1,
+.kpi-reading strong,
+.production-metric strong {
+  font-family: var(--font-sans);
+}
+
+.brand-copy strong {
+  font-size: 16px;
+  letter-spacing: -0.35px;
+}
+
+.brand-copy small {
+  font-size: 10px;
+  letter-spacing: 1.2px;
+}
+
+.sidebar-nav {
+  gap: 20px;
+}
+
+.nav-group {
+  gap: 5px;
+}
+
+.menu-heading {
+  margin-bottom: 8px;
+  font-size: 10px;
+  letter-spacing: 1.1px;
+}
+
+.nav-link {
+  min-height: 42px;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.nav-link svg {
+  width: 18px;
+  height: 18px;
+}
+
+.main-content {
+  padding: 30px clamp(24px, 3.2vw, 48px) 48px;
+}
+
+.topbar {
+  gap: 28px;
+  margin-bottom: 28px;
+}
+
+.page-heading {
+  min-width: 0;
+  max-width: 720px;
+}
+
+.eyebrow,
+.section-kicker {
+  margin-bottom: 7px;
+  font-size: 10px;
+  letter-spacing: 1.15px;
+}
+
+.page-heading h1 {
+  font-size: clamp(28px, 2.1vw, 32px);
+  font-weight: 650;
+  letter-spacing: -0.8px;
+  line-height: 1.16;
+}
+
+.page-subtitle {
+  max-width: 680px;
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.toolbar {
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.plant-control,
+.period-control {
+  gap: 6px;
+}
+
+.control-label {
+  font-size: 11px;
+}
+
+.plant-control select,
+.period-options {
+  height: 40px;
+  border-radius: var(--radius-sm);
+}
+
+.plant-control select {
+  width: 152px;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.period-options {
+  padding: 3px;
+}
+
+.period-options button {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.period-options button.selected {
+  background: var(--color-accent);
+  box-shadow: none;
+}
+
+.workspace {
+  display: grid;
+  max-width: none;
+  gap: 26px;
+}
+
+.production-section,
+.management-indicators {
+  margin-top: 0;
+}
+
+.historical-analytics-panel {
+  margin-top: 0;
+}
+
+.section-heading {
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.section-kicker {
+  margin-bottom: 5px;
+  color: #78889d;
+}
+
+.section-heading h2,
+.module-placeholder h2 {
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.45px;
+  line-height: 1.25;
+}
+
+.section-context {
+  font-size: 12px;
+}
+
+.main-content .kpi-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.overview-utility-card {
+  display: grid;
+  min-width: 0;
+  grid-template-rows: 1fr auto;
+  gap: 0;
+}
+
+.main-content .kpi-card {
+  display: flex;
+  min-width: 0;
+  min-height: 148px;
+  flex-direction: column;
+  justify-content: center;
+  padding: 16px 18px;
+  border-color: var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.main-content .kpi-card:hover {
+  border-color: #d3deeb;
+  box-shadow: 0 5px 14px rgba(21, 43, 75, 0.06);
+  transform: translateY(-1px);
+}
+
+.main-content .kpi-card-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.main-content .kpi-icon {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  margin: 0;
+  border-radius: 9px;
+}
+
+.main-content .kpi-title {
+  min-width: 0;
+  margin: 0;
+  color: #52647b;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.main-content .kpi-reading {
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  margin-top: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-content .kpi-reading strong {
+  min-width: 0;
+  color: #1d2c43;
+  font-size: clamp(20px, 1.8vw, 28px);
+  font-weight: 650;
+  letter-spacing: -0.6px;
+  line-height: 1.15;
+  overflow-wrap: normal;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.main-content .kpi-reading span {
+  color: #748197;
+  font-size: 12px;
+}
+
+.main-content .kpi-period {
+  margin: 5px 0 0;
+  color: #8491a4;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.main-content .overview-utility-card .kpi-card {
+  min-height: 126px;
+  padding: 16px 18px 13px;
+  border-bottom: 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  box-shadow: none;
+}
+
+.main-content .overview-utility-card .kpi-card:hover {
+  box-shadow: none;
+  transform: none;
+}
+
+.main-content .overview-utility-card .baseline-indicator.compact {
+  min-height: 88px;
+  padding: 12px 16px;
+  border-color: var(--color-border);
+  border-top: 1px solid #edf1f5;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: #fff;
+  box-shadow: var(--shadow-card);
+}
+
+.main-content .baseline-compact-heading {
+  display: grid;
+  align-items: start;
+  justify-content: initial;
+  gap: 6px;
+}
+
+.main-content .baseline-compact-heading > div {
+  gap: 4px;
+}
+
+.main-content .baseline-compact-heading > div > span {
+  color: #7a8799;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.main-content .baseline-compact-heading > div > strong {
+  color: #40546d;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.main-content .baseline-indicator.compact .comparison-status {
+  max-width: 100%;
+  align-self: flex-start;
+  padding: 3px 7px;
+  font-size: 9px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.main-content .baseline-compact-utilization {
+  margin-top: 8px;
+}
+
+.main-content .baseline-compact-utilization strong {
+  font-size: 12px;
+}
+
+.main-content .baseline-compact-utilization span {
+  font-size: 10px;
+}
+
+.main-content .baseline-compact-progress {
+  margin-top: 8px;
+}
+
+.main-content .baseline-data-quality {
+  margin-top: 7px;
+  color: #8a641a;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.main-content .baseline-indicator:not(.compact) {
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.main-content .baseline-indicator-heading h3 {
+  font-size: 16px;
+}
+
+.main-content .baseline-values,
+.main-content .baseline-metrics {
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.main-content .baseline-values > div,
+.main-content .baseline-metrics > span {
+  font-size: 11px;
+}
+
+.main-content .baseline-values strong,
+.main-content .baseline-metrics strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.main-content .comparison-status {
+  font-size: 10px;
+}
+
+.main-content :is(
+  .electricity-page,
+  .water-page,
+  .compressed-air-page,
+  .gas-page,
+  .operations-page,
+  .management-page
+) {
+  max-width: none;
+  gap: 20px;
+  padding-bottom: 28px;
+}
+
+.main-content .operations-page {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.main-content :is(
+  .electricity-context,
+  .water-context,
+  .air-context,
+  .gas-context
+) {
+  min-height: 72px;
+  gap: 18px;
+  padding: 14px 18px;
+  border-color: var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.main-content :is(
+  .context-label,
+  .water-context-label,
+  .air-context-label,
+  .gas-context-label
+) {
+  color: #77869b;
+  font-size: 10px;
+  letter-spacing: 0.7px;
+}
+
+.main-content :is(
+  .electricity-context-copy strong,
+  .water-context-copy strong,
+  .air-context-copy strong,
+  .gas-context-copy strong
+) {
+  color: #2b3d55;
+  font-size: 13px;
+}
+
+.main-content :is(
+  .electricity-kpi-grid,
+  .water-kpi-grid,
+  .air-kpi-grid,
+  .gas-kpi-grid
+) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+}
+
+.main-content :is(
+  .electricity-kpi-grid,
+  .water-kpi-grid,
+  .air-kpi-grid,
+  .gas-kpi-grid
+) .kpi-card {
+  min-height: 150px;
+}
+
+.main-content :is(
+  .electricity-kpi-caption,
+  .water-kpi-caption,
+  .air-kpi-caption,
+  .air-kpi-method-note,
+  .gas-kpi-caption,
+  .gas-kpi-method-note,
+  .demand-note
+) {
+  margin-bottom: 12px;
+  color: #68778c;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.main-content :is(
+  .electricity-panel,
+  .water-panel,
+  .air-panel,
+  .gas-panel,
+  .operations-panel,
+  .management-panel,
+  .historical-analytics-panel,
+  .demand-monitoring,
+  .electricity-measurement-selector,
+  .sld-status-bar,
+  .sld-controls,
+  .sld-incomer-panel,
+  .sld-reconciliation,
+  .sld-diagram-panel,
+  .sld-equipment-detail
+) {
+  border-color: var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.main-content :is(
+  .electricity-panel,
+  .water-panel,
+  .air-panel,
+  .gas-panel,
+  .operations-panel,
+  .management-panel,
+  .historical-analytics-panel,
+  .demand-monitoring
+) {
+  padding: 20px;
+}
+
+.main-content :is(
+  .electricity-panel-heading h2,
+  .electricity-section-heading h2,
+  .water-panel-heading h2,
+  .air-panel-heading h2,
+  .gas-panel-heading h2,
+  .historical-analytics-heading h2,
+  .operations-banner h2,
+  .operations-panel h3,
+  .management-banner h2,
+  .report-preview-heading h3,
+  .sld-incomer-heading h3,
+  .sld-diagram-heading h3,
+  .sld-equipment-detail h3
+) {
+  color: #20334c;
+  font-family: var(--font-sans);
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.25px;
+  line-height: 1.3;
+}
+
+.main-content :is(
+  .electricity-kicker,
+  .water-kicker,
+  .air-kicker,
+  .gas-kicker,
+  .historical-analytics-kicker,
+  .sld-kicker
+) {
+  margin-bottom: 6px;
+  color: #78889d;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+}
+
+.main-content :is(
+  .panel-description,
+  .water-panel-description,
+  .air-panel-description,
+  .gas-panel-description,
+  .historical-analytics-heading p:last-child,
+  .operations-banner p:last-child,
+  .operations-note,
+  .operations-empty,
+  .management-banner p:last-child
+) {
+  color: #68778c;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.main-content :is(
+  .historical-analytics-controls label,
+  .historical-comparison-card > span,
+  .historical-selected-range,
+  .historical-chart-legend,
+  .chart-legend,
+  .water-chart-legend,
+  .air-chart-legend,
+  .gas-chart-legend
+) {
+  font-size: 11px;
+}
+
+.main-content :is(
+  .historical-analytics-controls select,
+  .operations-filter-row select,
+  .management-toolbar select,
+  .report-filters select
+) {
+  min-height: 40px;
+  font-size: 13px;
+}
+
+.main-content .historical-comparison-grid {
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.main-content .historical-comparison-card {
+  gap: 7px;
+  padding: 14px;
+  border-color: #e8edf3;
+  border-radius: var(--radius-md);
+}
+
+.main-content .historical-comparison-card strong {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-content .historical-comparison-card strong small,
+.main-content .historical-comparison-card > small {
+  font-size: 11px;
+}
+
+.main-content .historical-chart-frame {
+  height: 290px;
+}
+
+.main-content .indicator-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 14px;
+}
+
+.main-content .indicator-grid article {
+  min-height: 128px;
+  padding: 16px;
+  border-color: var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.main-content .indicator-grid article > span {
+  margin-bottom: 9px;
+  font-size: 11px;
+}
+
+.main-content .indicator-grid article strong {
+  font-size: 14px;
+}
+
+.main-content .indicator-grid article p {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.main-content .production-card {
+  border-color: var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.main-content .production-intro {
+  padding: 18px 20px;
+}
+
+.main-content .production-intro h3 {
+  font-size: 15px;
+}
+
+.main-content .production-intro p,
+.main-content .production-metric > span {
+  color: #68778c;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.main-content .production-metric strong {
+  font-size: 23px;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-content .management-banner {
+  border-color: var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.main-content :is(.management-toolbar label, .report-filters label) {
+  font-size: 11px;
+}
+
+.main-content :is(.baseline-row h3, .baseline-row dl dd) {
+  font-size: 13px;
+}
+
+.main-content :is(.baseline-row p, .baseline-row dl dt) {
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.main-content .primary-action,
+.main-content .secondary-action,
+.main-content .icon-action {
+  min-height: 38px;
+  font-size: 12px;
+}
+
+.main-content .operations-page .operations-banner h2 {
+  font-size: 20px;
+}
+
+.main-content .operations-page .operations-panel h3 {
+  font-size: 17px;
+}
+
+.main-content .operations-table {
+  font-size: 11px;
+}
+
+.main-content .operations-table th {
+  font-size: 10px;
+}
+
+.main-content .operations-table td {
+  font-size: 11px;
+}
+
+.main-content .operations-filter-row label {
+  font-size: 11px;
+}
+
+.main-content .drilldown-view-tabs button {
+  min-height: 38px;
+  font-size: 12px;
+}
+
+.main-content .sld-status-copy > span:first-child,
+.main-content .sld-kicker {
+  font-size: 10px;
+}
+
+.main-content .sld-status-copy > strong,
+.main-content .sld-connection-status,
+.main-content .sld-search input,
+.main-content .sld-zero-toggle,
+.main-content .sld-match-count,
+.main-content .sld-id,
+.main-content .sld-settings-button,
+.main-content .sld-open-utility,
+.main-content .sld-card-detail-link,
+.main-content .sld-close-button {
+  font-size: 11px;
+}
+
+.main-content .sld-incomer-metrics span,
+.main-content .sld-incomer-metrics small,
+.main-content .sld-detail-grid > div > span:first-child,
+.main-content .sld-detail-grid strong {
+  font-size: 10px;
+}
+
+.main-content .sld-incomer-metrics strong {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-content .sld-node-card-heading strong {
+  font-size: 11px;
+}
+
+.main-content .sld-node-card-heading .quality-status-badge {
+  font-size: 8px;
+}
+
+.main-content .sld-node-subtitle,
+.main-content .sld-node-meta,
+.main-content .sld-node-footer,
+.main-content .sld-topology-unconfigured {
+  font-size: 9px;
+}
+
+.main-content .sld-node-power {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-content :is(
+  .operations-banner,
+  .operations-panel,
+  .management-banner,
+  .management-panel
+) {
+  background: var(--color-surface);
+}
+
+@media (min-width: 1680px) {
+  .main-content .kpi-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1180px) {
+  .sidebar {
+    flex-basis: 232px;
+  }
+
+  .main-content .kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 850px) {
+  .app-shell {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    position: fixed;
+    z-index: 40;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(280px, 85vw);
+    height: 100vh;
+    height: 100dvh;
+    flex: 0 0 auto;
+  }
+
+  .app-shell .sidebar .nav-link {
+    width: 100%;
+    min-height: 42px;
+    justify-content: flex-start;
+    padding: 0 11px;
+  }
+
+  .app-shell .sidebar .nav-link span {
+    display: inline;
+  }
+
+  .main-content {
+    padding: 24px 22px 40px;
+  }
+
+  .topbar {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .toolbar {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .main-content .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .main-content :is(
+    .electricity-context,
+    .water-context,
+    .air-context,
+    .gas-context
+  ) {
+    flex-wrap: wrap;
+  }
+
+  .main-content .historical-analytics-heading {
+    flex-direction: column;
+  }
+
+  .main-content .historical-analytics-controls {
+    width: 100%;
+  }
+
+  .main-content .historical-analytics-controls label {
+    flex: 1 1 140px;
+  }
+
+  .main-content .historical-analytics-controls select {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .main-content {
+    padding: 18px 16px 32px;
+  }
+
+  .topbar {
+    gap: 16px;
+    margin-bottom: 22px;
+  }
+
+  .toolbar {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .plant-control select {
+    width: 140px;
+  }
+
+  .period-options button {
+    padding: 0 9px;
+  }
+
+  .workspace {
+    gap: 22px;
+  }
+
+  .main-content .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .main-content .kpi-card,
+  .main-content .overview-utility-card .kpi-card {
+    min-height: 132px;
+    padding: 14px;
+  }
+
+  .main-content .overview-utility-card .baseline-indicator.compact {
+    min-height: 88px;
+    padding: 11px 13px;
+  }
+
+  .main-content .kpi-reading strong {
+    font-size: clamp(18px, 5.2vw, 24px);
+  }
+
+  .main-content .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .main-content :is(
+    .electricity-panel,
+    .water-panel,
+    .air-panel,
+    .gas-panel,
+    .operations-panel,
+    .management-panel,
+    .historical-analytics-panel,
+    .demand-monitoring
+  ) {
+    padding: 16px;
+  }
+
+  .main-content .historical-analytics-controls {
+    width: 100%;
+  }
+
+  .main-content .historical-analytics-controls label {
+    flex: 1 1 140px;
+  }
+
+  .main-content .historical-comparison-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .main-content :is(
+    .electricity-context,
+    .water-context,
+    .air-context,
+    .gas-context
+  ) {
+    align-items: flex-start;
+    gap: 12px 18px;
+  }
+
+  .main-content :is(
+    .context-divider,
+    .water-context-divider,
+    .air-context-divider,
+    .gas-context-divider
+  ) {
+    display: none;
+  }
+
+  .main-content :is(
+    .electricity-context-copy,
+    .water-context-copy,
+    .air-context-copy,
+    .gas-context-copy
+  ) {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 420px) {
+  .main-content .kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .main-content .historical-comparison-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .main-content .production-metrics {
+    grid-template-columns: 1fr;
+  }
+}
