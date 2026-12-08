@@ -3,6 +3,7 @@ import { Activity, Gauge, Menu } from "lucide-react";
 import "../App.css";
 import KpiCard from "../components/cards/KpiCard";
 import BaselineIndicator from "../components/common/BaselineIndicator";
+import HistoricalConsumptionAnalytics from "../components/charts/HistoricalConsumptionAnalytics";
 import Sidebar from "../components/layout/Sidebar";
 import { periods, plantData } from "../data/mock/plantData";
 import {
@@ -462,6 +463,11 @@ function DashboardPage() {
               </div>
             </section>
 
+            <HistoricalConsumptionAnalytics
+              selectedPlant={selectedPlant}
+              showUtilitySelector
+            />
+
             <section className="management-indicators" aria-labelledby="management-indicators-heading">
               <div className="section-heading">
                 <div>
@@ -654,7 +660,7 @@ function DashboardPage() {
           </Suspense>
         ) : isDieselPage ? (
           <Suspense fallback={<section className="module-placeholder">Loading Diesel / DG…</section>}>
-            <DieselPage />
+            <DieselPage selectedPlant={selectedPlant} />
           </Suspense>
         ) : isAlertsPage ? (
           <Suspense fallback={<section className="module-placeholder">Loading alerts…</section>}>

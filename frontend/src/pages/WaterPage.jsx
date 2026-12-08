@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import KpiCard from "../components/cards/KpiCard";
+import HistoricalConsumptionAnalytics from "../components/charts/HistoricalConsumptionAnalytics";
 import WaterConsumptionChart from "../components/charts/WaterConsumptionChart";
 import WaterFlowRateChart from "../components/charts/WaterFlowRateChart";
 import WaterSourceConsumptionChart from "../components/charts/WaterSourceConsumptionChart";
@@ -123,6 +124,11 @@ function WaterPage({ selectedPlant, reportingPeriod, baselineRecords = [] }) {
       <WaterConsumptionChart
         readings={consumptionReadings}
         reportingPeriod={reportingPeriod}
+      />
+
+      <HistoricalConsumptionAnalytics
+        selectedPlant={selectedPlant}
+        utility="Water"
       />
 
       <WaterFlowRateChart

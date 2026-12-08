@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Activity } from "lucide-react";
+import HistoricalConsumptionAnalytics from "../components/charts/HistoricalConsumptionAnalytics";
 import EnergyConsumptionChart from "../components/charts/EnergyConsumptionChart";
 import ElectricalTrendChart from "../components/charts/ElectricalTrendChart";
 import FeederConsumptionChart from "../components/charts/FeederConsumptionChart";
@@ -190,6 +191,11 @@ function ElectricityPage({
         readings={chartReadings}
         reportingPeriod={reportingPeriod}
         measurement={measurement}
+      />
+
+      <HistoricalConsumptionAnalytics
+        selectedPlant={selectedPlant}
+        utility="Electricity"
       />
 
       <section className="performance-section" aria-labelledby="performance-title">

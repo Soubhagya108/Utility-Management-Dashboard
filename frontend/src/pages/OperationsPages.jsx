@@ -25,6 +25,7 @@ import {
 import { formatNumber, formatTimestamp } from "../utils/formatters";
 import { serializeCsv } from "../utils/csv";
 import QualityStatusBadge from "../components/common/QualityStatusBadge";
+import HistoricalConsumptionAnalytics from "../components/charts/HistoricalConsumptionAnalytics";
 import "./OperationsPages.css";
 
 const reportDefinitions = [
@@ -144,7 +145,7 @@ function useQualityAlerts({ records, selectedPlant, reportingPeriod, baselineRec
   }, [records, selectedPlant, reportingPeriod, baselineRecords]);
 }
 
-export function DieselPage() {
+export function DieselPage({ selectedPlant }) {
   const unavailableMetrics = [
     "Diesel consumption",
     "DG operating status",
@@ -184,6 +185,7 @@ export function DieselPage() {
           generation readings with units and timestamps.
         </p>
       </section>
+      <HistoricalConsumptionAnalytics selectedPlant={selectedPlant} utility="Diesel" />
     </div>
   );
 }

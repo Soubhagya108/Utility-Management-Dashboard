@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Flame } from "lucide-react";
+import HistoricalConsumptionAnalytics from "../components/charts/HistoricalConsumptionAnalytics";
 import KpiCard from "../components/cards/KpiCard";
 import GasMeterTable from "../components/tables/GasMeterTable";
 import QualityStatusBadge from "../components/common/QualityStatusBadge";
@@ -167,6 +168,8 @@ function GasPage({ selectedPlant, reportingPeriod, baselineRecords = [] }) {
         reportingPeriod={reportingPeriod}
         unit={configuration.consumptionUnit}
       />
+
+      <HistoricalConsumptionAnalytics selectedPlant={selectedPlant} utility="Gas" />
 
       <div className="gas-trend-grid">
         <GasTrendChart

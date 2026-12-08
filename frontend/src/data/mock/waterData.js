@@ -1,5 +1,5 @@
 import { Activity, Droplet, Gauge, RefreshCw } from "lucide-react";
-import { plantData } from "./plantData";
+import { plantData } from "./plantData.js";
 
 export const WATER_DEMO_SNAPSHOT_TIMESTAMP = "2026-12-02T05:30:00.000Z";
 

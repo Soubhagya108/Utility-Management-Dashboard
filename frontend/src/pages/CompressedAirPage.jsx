@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Gauge, Wind } from "lucide-react";
+import HistoricalConsumptionAnalytics from "../components/charts/HistoricalConsumptionAnalytics";
 import KpiCard from "../components/cards/KpiCard";
 import CompressedAirCompressorTable from "../components/tables/CompressedAirCompressorTable";
 import QualityStatusBadge from "../components/common/QualityStatusBadge";
@@ -145,6 +146,11 @@ function CompressedAirPage({ selectedPlant, reportingPeriod, baselineRecords = [
       <CompressedAirConsumptionChart
         readings={consumptionReadings}
         reportingPeriod={reportingPeriod}
+      />
+
+      <HistoricalConsumptionAnalytics
+        selectedPlant={selectedPlant}
+        utility="Compressed air"
       />
 
       <div className="air-trend-grid">
