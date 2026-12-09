@@ -3,6 +3,7 @@ import { Activity, Gauge, Menu } from "lucide-react";
 import "../App.css";
 import KpiCard from "../components/cards/KpiCard";
 import BaselineIndicator from "../components/common/BaselineIndicator";
+import ElectricalDemandMonitoring from "../components/charts/ElectricalDemandMonitoring";
 import HistoricalConsumptionAnalytics from "../components/charts/HistoricalConsumptionAnalytics";
 import Sidebar from "../components/layout/Sidebar";
 import { periods, plantData } from "../data/mock/plantData";
@@ -465,6 +466,12 @@ function DashboardPage() {
               </div>
             </section>
 
+            <ElectricalDemandMonitoring
+              key={selectedPlant}
+              selectedPlant={selectedPlant}
+              demandConfigurations={demandConfigurations}
+            />
+
             <HistoricalConsumptionAnalytics
               selectedPlant={selectedPlant}
               showUtilitySelector
@@ -492,8 +499,8 @@ function DashboardPage() {
                     {applicableDemandConfiguration ? "Configured" : "Not configured"}
                   </strong>
                   <p>
-                    Demand utilization remains unavailable without a verified sample
-                    integration interval.
+                    Configured limits apply only to an applicable meter; the demand
+                    trend uses illustrative intervals and is not live.
                   </p>
                 </article>
                 <article>
