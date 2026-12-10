@@ -1,38 +1,28 @@
 # Utility Management Dashboard Backend
 
-This is the initial FastAPI service foundation. It provides a welcome route, a
-health check, and configurable CORS for the Vite development frontend. It does
-not connect to a database or provide utility data endpoints.
+This is the initial FastAPI service foundation. It provides welcome and health
+routes, centralized application settings, configurable CORS, application
+logging, and a versioned `/api/v1` router. It does not connect to a database or
+provide utility data endpoints.
 
-## Set up on Windows
+## Python environment setup on Windows
 
-Open PowerShell in the `backend` directory and create a virtual environment:
-
-```powershell
-py -m venv .venv
-```
-
-Activate it and install the dependencies:
+The backend is developed with Python 3.14 or a compatible supported Python
+3 release. Create an isolated virtual environment in the backend directory:
 
 ```powershell
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-```
-
-If PowerShell prevents script activation, run the commands below with the
-virtual environment's Python executable instead:
-
-```powershell
+cd backend
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
 ## Run the API
 
-With the virtual environment activated:
+From the `backend` directory:
 
 ```powershell
-python -m uvicorn app.main:app --reload
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
 The API is available at `http://127.0.0.1:8000`. Interactive Swagger
@@ -47,26 +37,52 @@ Invoke-RestMethod http://127.0.0.1:8000/health
 The response is `{"status":"healthy"}`. The root route at
 `http://127.0.0.1:8000/` returns a welcome message.
 
+Versioned routes are registered under `http://127.0.0.1:8000/api/v1`, including:
+
+- `GET /api/v1/health`
+- `GET /api/v1/readiness`
+
+The readiness endpoint currently reports `database: not_configured`; it does
+not claim that PostgreSQL is installed or reachable.
+
+## Environment configuration
+
+Copy [`.env.example`](.env.example) to `.env` for local overrides:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Settings are loaded from environment variables first and then from `backend/.env`.
+The supported settings are:
+
+- `APP_NAME`
+- `APP_VERSION`
+- `ENVIRONMENT` (`development`, `testing`, or `production`)
+- `CORS_ORIGINS` as a comma-separated origin list
+- `DATABASE_URL` reserved for the future PostgreSQL integration
+
+Never place real credentials in `.env.example` or commit `.env`. The database
+setting is intentionally not used until database connectivity is implemented.
+
 ## CORS configuration
 
-The API allows `http://localhost:5173` by default, Vite's standard local
-development origin. Override it with a comma-separated environment variable
-before starting the server:
+The API allows `http://localhost:5173` by default. Override it with a
+comma-separated environment variable or `.env` value:
 
 ```powershell
 $env:CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 ```
 
-`.env.example` documents the setting; values are read from the process
-environment and the example file is not loaded automatically.
-
 ## Package layout
 
-- `app/main.py` creates the FastAPI application, CORS middleware, and initial
-  routes.
-- `app/api/`, `app/models/`, `app/schemas/`, `app/services/`, and
+- `app/main.py` creates the FastAPI application, CORS middleware, lifecycle
+  logging, and backward-compatible routes.
+- `app/core/` contains centralized settings and logging.
+- `app/api/v1/` contains versioned API routers.
+- `app/models/`, `app/schemas/`, `app/services/`, and
   `app/database/` are package boundaries reserved for future backend modules.
-- `tests/` is reserved for backend tests.
-- `requirements.txt` lists the initial runtime dependencies.
+- `tests/` contains backend tests.
+- `requirements.txt` lists runtime and test dependencies.
 - `.env.example` documents environment configuration without containing
   secrets.

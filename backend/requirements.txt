@@ -1,2 +1,7 @@
-fastapi
-uvicorn
+fastapi>=0.166,<1.0
+uvicorn[standard]>=0.56,<1.0
+pydantic-settings>=2.16,<3.0
+
+# Test dependencies
+httpx>=0.28,<1.0
+pytest>=9.2,<10.0
