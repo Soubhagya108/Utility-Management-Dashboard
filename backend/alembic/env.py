@@ -3,6 +3,7 @@ from sqlalchemy import create_engine, pool
 
 from app.database.base import Base
 from app.database.session import get_database_url
+from app.models.electricity_measurement import ElectricityMeasurement  # noqa: F401
 from app.models.electricity_reading import ElectricityReading  # noqa: F401
 
 

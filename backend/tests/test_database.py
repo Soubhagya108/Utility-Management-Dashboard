@@ -7,9 +7,12 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from fastapi import HTTPException
 from pydantic import SecretStr
-from sqlalchemy import Numeric, create_engine
+from sqlalchemy import Numeric, create_engine, inspect, text
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, settings
@@ -64,7 +67,85 @@ def test_offline_migration_sql_masks_password_and_does_not_connect(
 
     rendered_sql = output.getvalue()
     assert "CREATE TABLE electricity_readings" in rendered_sql
+    assert "CREATE TABLE electricity_measurements" in rendered_sql
+    assert "scope VARCHAR(16) NOT NULL" in rendered_sql
+    assert "quality_status IN ('valid', 'stale', 'missing', 'invalid', 'offline')" in rendered_sql
+    assert "value::text NOT IN ('NaN', 'Infinity', '-Infinity')" in rendered_sql
+    assert "ix_electricity_measurements_meter_timestamp" in rendered_sql
+    assert "ix_electricity_measurements_plant_timestamp" in rendered_sql
     assert "secret" not in rendered_sql
+
+    downgrade_output = StringIO()
+    with redirect_stdout(downgrade_output):
+        command.downgrade(
+            alembic_config,
+            "0002_electricity_measurements:0001_electricity_readings",
+            sql=True,
+        )
+
+    downgrade_sql = downgrade_output.getvalue()
+    assert "DROP TABLE electricity_measurements" in downgrade_sql
+    assert "DROP TABLE electricity_readings" not in downgrade_sql
+    assert "ix_electricity_measurements_meter_timestamp" in downgrade_sql
+    assert "ix_electricity_measurements_plant_timestamp" in downgrade_sql
+
+
+def test_measurement_migration_upgrades_and_downgrades_on_sqlite() -> None:
+    backend_dir = Path(__file__).resolve().parents[1]
+    alembic_config = Config(str(backend_dir / "alembic.ini"))
+    migration = ScriptDirectory.from_config(alembic_config).get_revision(
+        "0002_electricity_measurements"
+    )
+    assert migration is not None
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "CREATE TABLE electricity_readings "
+                    "(id INTEGER PRIMARY KEY, marker TEXT NOT NULL)"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO electricity_readings (id, marker) "
+                    "VALUES (1, 'keep')"
+                )
+            )
+
+            migration_context = MigrationContext.configure(connection)
+            with Operations.context(migration_context):
+                migration.module.upgrade()
+
+            inspector = inspect(connection)
+            assert inspector.has_table("electricity_measurements")
+            assert inspector.has_table("electricity_readings")
+            sqlite_table_sql = connection.execute(
+                text(
+                    "SELECT sql FROM sqlite_master "
+                    "WHERE type = 'table' AND name = 'electricity_measurements'"
+                )
+            ).scalar_one()
+            assert "::text" not in sqlite_table_sql
+            assert not any(
+                constraint["name"] == "ck_electricity_measurements_value_finite"
+                for constraint in inspector.get_check_constraints(
+                    "electricity_measurements"
+                )
+            )
+
+            with Operations.context(migration_context):
+                migration.module.downgrade()
+
+            inspector = inspect(connection)
+            assert not inspector.has_table("electricity_measurements")
+            assert inspector.has_table("electricity_readings")
+            assert connection.execute(
+                text("SELECT marker FROM electricity_readings WHERE id = 1")
+            ).scalar_one() == "keep"
+    finally:
+        engine.dispose()
 
 
 def test_database_url_rejects_other_drivers() -> None:
