@@ -14,8 +14,11 @@ import {
   getElectricityKpis,
   getFeederReadings,
   getMeterTableRows,
-  getPerformanceReadings,
 } from "../data/mock/electricityData";
+import {
+  getUnitMismatchCount,
+  useElectricityMeasurements,
+} from "../hooks/useElectricityMeasurements";
 import {
   getApplicableBaseline,
   getApplicableDemandConfiguration,
@@ -48,18 +51,14 @@ function ElectricityPage({
     () => getConsumptionReadings(selectedPlant, reportingPeriod),
     [selectedPlant, reportingPeriod],
   );
-  const voltageReadings = useMemo(
-    () => getPerformanceReadings(selectedPlant, "voltage"),
-    [selectedPlant],
-  );
-  const currentReadings = useMemo(
-    () => getPerformanceReadings(selectedPlant, "current"),
-    [selectedPlant],
-  );
-  const powerFactorReadings = useMemo(
-    () => getPerformanceReadings(selectedPlant, "powerFactor"),
-    [selectedPlant],
-  );
+  const trends = useElectricityMeasurements(reportingPeriod);
+  const voltageReadings =
+    trends.status === "success" ? trends.data.series.voltage : [];
+  const currentReadings =
+    trends.status === "success" ? trends.data.series.current : [];
+  const powerFactorReadings =
+    trends.status === "success" ? trends.data.series.powerFactor : [];
+  const totalUnitMismatches = getUnitMismatchCount(trends.data);
 
   const selectedFeederId =
     selectedFeeders[selectedPlant] ?? feeders[0]?.feederId ?? "";
@@ -202,17 +201,97 @@ function ElectricityPage({
       <section className="performance-section" aria-labelledby="performance-title">
         <div className="electricity-section-heading">
           <div>
-            <p className="electricity-kicker">ELECTRICAL PERFORMANCE</p>
+            <p className="electricity-kicker">ELECTRICAL PERFORMANCE · LIVE API</p>
             <h2 id="performance-title">Voltage, current &amp; power factor</h2>
             <p className="panel-description">
-              Hourly sample trends for the selected plant. No alarm limits are configured.
+              {trends.config.meterId
+                ? `Single-meter measurements for ${trends.config.meterId}${trends.config.plantId ? ` (plant ${trends.config.plantId})` : ""} · ${reportingPeriod} window. No alarm limits are configured.`
+                : "Single-meter trends from the electricity API. Configure VITE_ELECTRICITY_METER_ID to load live measurements."}
             </p>
           </div>
           <span className="performance-period">
             <Activity size={14} aria-hidden="true" />
-            Hourly sample
+            {trends.config.meterId
+              ? `${reportingPeriod} · ${trends.config.meterId}`
+              : "Meter not configured"}
           </span>
         </div>
+
+        {trends.status === "unconfigured" && (
+          <div className="performance-status-banner is-unconfigured" role="status">
+            <strong>Meter configuration required</strong>
+            <span>
+              Set <code>VITE_ELECTRICITY_METER_ID</code> (and optionally{" "}
+              <code>VITE_ELECTRICITY_PLANT_ID</code>) in <code>frontend/.env.local</code>{" "}
+              to load single-meter voltage, current, and power factor trends. Demo plant
+              names are not used as backend identifiers, and mixed-meter trends are
+              disabled.
+            </span>
+          </div>
+        )}
+
+        {trends.status === "loading" && (
+          <div
+            className="performance-status-banner is-loading"
+            role="status"
+            aria-live="polite"
+          >
+            <strong>Loading live trends</strong>
+            <span>
+              Fetching voltage, current, and power factor measurements for{" "}
+              <code>{trends.config.meterId}</code> ({reportingPeriod})…
+            </span>
+          </div>
+        )}
+
+        {trends.status === "error" && (
+          <div className="performance-status-banner is-error" role="alert">
+            <div className="performance-status-copy">
+              <strong>
+                {trends.error?.isServiceUnavailable || trends.error?.isNetworkError
+                  ? "Backend unavailable"
+                  : "Unable to load measurements"}
+              </strong>
+              <span>{trends.error?.message}</span>
+            </div>
+            <button
+              type="button"
+              className="performance-retry-button"
+              onClick={trends.refetch}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {trends.status === "empty" && totalUnitMismatches === 0 && (
+          <div className="performance-status-banner is-empty" role="status">
+            <strong>No measurements available</strong>
+            <span>
+              No voltage, current, or power factor measurements were found for meter{" "}
+              <code>{trends.config.meterId}</code> in the {reportingPeriod} reporting
+              window.
+            </span>
+          </div>
+        )}
+
+        {(trends.status === "success" || trends.status === "empty") &&
+          totalUnitMismatches > 0 && (
+            <div className="performance-status-banner is-warning" role="status">
+              <strong>
+                {trends.status === "empty"
+                  ? "All measurements excluded due to unit mismatch"
+                  : "Unit mismatch excluded"}
+              </strong>
+              <span>
+                {totalUnitMismatches} measurement
+                {totalUnitMismatches === 1 ? " was" : "s were"} excluded because the
+                reported engineering unit did not match the chart unit (V, A, or
+                ratio). No silent unit conversion is performed.
+              </span>
+            </div>
+          )}
+
         <div className="electrical-trend-grid">
           <ElectricalTrendChart
             title="Voltage trend"
