@@ -27,8 +27,36 @@ def test_versioned_api_is_registered(client: TestClient) -> None:
 
     assert health_response.status_code == 200
     assert health_response.json() == {"status": "healthy"}
-    assert readiness_response.status_code == 200
+    assert readiness_response.status_code == 503
+    assert readiness_response.json()["status"] == "initializing"
     assert readiness_response.json()["database"]["status"] == "not_configured"
+
+
+def test_readiness_returns_service_unavailable_when_database_is_unavailable(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    from sqlalchemy.exc import SQLAlchemyError
+
+    class UnavailableEngine:
+        def connect(self):
+            raise SQLAlchemyError("private connection detail")
+
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.health.get_engine",
+        lambda: UnavailableEngine(),
+    )
+
+    response = client.get("/api/v1/readiness")
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "status": "initializing",
+        "database": {
+            "status": "unavailable",
+            "detail": "The configured database is unavailable.",
+        },
+    }
 
 
 def test_default_cors_configuration(client: TestClient) -> None:
@@ -39,6 +67,19 @@ def test_default_cors_configuration(client: TestClient) -> None:
 
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_cors_restricts_methods_and_headers(client: TestClient) -> None:
+    response = client.options(
+        "/api/v1/electricity/readings",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "DELETE",
+            "Access-Control-Request-Headers": "x-unapproved-header",
+        },
+    )
+
+    assert response.status_code == 400
 
 
 def test_cors_origins_load_as_comma_separated_values(monkeypatch) -> None:

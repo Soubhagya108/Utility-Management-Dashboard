@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.router import router as api_v1_router
 from app.core.config import settings
 from app.core.logging import configure_logging
+from app.database.session import dispose_engine
 
 
 configure_logging(settings.environment)
@@ -22,15 +23,15 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         settings.app_version,
         settings.environment,
     )
-    yield
-    logger.info("Stopping %s", settings.app_name)
+    try:
+        yield
+    finally:
+        dispose_engine()
+        logger.info("Stopping %s", settings.app_name)
 
 app = FastAPI(
     title=settings.app_name,
-    description=(
-        "Initial API foundation for the Utility Management Dashboard. "
-        "Database integration and utility data endpoints are not configured yet."
-    ),
+    description="API for the Utility Management Dashboard.",
     version=settings.app_version,
     lifespan=lifespan,
 )
@@ -39,8 +40,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 app.include_router(api_v1_router, prefix="/api/v1")
