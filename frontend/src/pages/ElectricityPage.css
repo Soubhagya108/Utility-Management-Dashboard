@@ -887,3 +887,7 @@
 .performance-retry-button:hover {
   background: #fff0ef;
 }
+
+.meter-status-banner {
+  margin-top: 14px;
+}

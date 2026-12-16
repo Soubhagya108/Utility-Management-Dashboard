@@ -54,6 +54,8 @@ function parseJsonSafely(text) {
   }
 }
 
+const SERVICE_UNAVAILABLE_STATUSES = new Set([502, 503, 504]);
+
 function formatErrorDetail(detail, status) {
   if (typeof detail === "string" && detail.trim()) {
     return detail.trim();
@@ -65,7 +67,7 @@ function formatErrorDetail(detail, status) {
       return location ? `${location}: ${first.msg}` : first.msg;
     }
   }
-  if (status === 503) {
+  if (SERVICE_UNAVAILABLE_STATUSES.has(status)) {
     return "The backend service or database is unavailable.";
   }
   return `Request failed with HTTP ${status}.`;
@@ -118,7 +120,7 @@ export async function requestJson(
     throw new ApiError(formatErrorDetail(detail, response.status), {
       status: response.status,
       detail,
-      isServiceUnavailable: response.status === 503,
+      isServiceUnavailable: SERVICE_UNAVAILABLE_STATUSES.has(response.status),
       isValidationError: response.status === 422,
     });
   }

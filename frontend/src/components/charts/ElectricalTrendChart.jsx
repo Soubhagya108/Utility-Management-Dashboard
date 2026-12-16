@@ -7,9 +7,13 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { formatChartTimestamp, formatNumber } from "../../utils/formatters";
+import {
+  formatNumber,
+  formatTimestamp,
+  formatTrendTimestamp,
+} from "../../utils/formatters";
 
-function TrendTooltip({ active, payload, label, unit }) {
+function TrendTooltip({ active, payload, unit }) {
   if (!active || !payload?.length) {
     return null;
   }
@@ -18,7 +22,7 @@ function TrendTooltip({ active, payload, label, unit }) {
 
   return (
     <div className="electricity-chart-tooltip">
-      <strong>{label}</strong>
+      <strong>{formatTimestamp(reading.timestamp)}</strong>
       <span>
         {reading.plotValue === null
           ? "No numeric reading"
@@ -29,10 +33,16 @@ function TrendTooltip({ active, payload, label, unit }) {
   );
 }
 
-function ElectricalTrendChart({ title, unit, axisUnit = unit, color, readings }) {
+function ElectricalTrendChart({
+  title,
+  unit,
+  axisUnit = unit,
+  color,
+  readings,
+  reportingPeriod = "Today",
+}) {
   const chartData = readings.map((reading) => ({
     ...reading,
-    label: formatChartTimestamp(reading.timestamp, "performance"),
     plotValue:
       ["valid", "stale"].includes(reading.qualityStatus) &&
       Number.isFinite(reading.value)
@@ -85,7 +95,8 @@ function ElectricalTrendChart({ title, unit, axisUnit = unit, color, readings })
             <LineChart data={chartData} margin={{ top: 7, right: 8, left: -18, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="#edf1f6" />
               <XAxis
-                dataKey="label"
+                dataKey="timestamp"
+                tickFormatter={(value) => formatTrendTimestamp(value, reportingPeriod)}
                 axisLine={false}
                 tickLine={false}
                 minTickGap={22}

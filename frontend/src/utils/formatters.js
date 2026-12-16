@@ -49,3 +49,22 @@ export function formatChartTimestamp(value, period) {
     timeZone: DISPLAY_TIME_ZONE,
   }).format(date);
 }
+
+export function formatTrendTimestamp(value, reportingPeriod = "Today") {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
+
+  const optionsByPeriod = {
+    Today: { hour: "2-digit", minute: "2-digit" },
+    Week: { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" },
+    Month: { day: "2-digit", month: "short" },
+  };
+  const options = optionsByPeriod[reportingPeriod] ?? optionsByPeriod.Today;
+
+  return new Intl.DateTimeFormat("en-GB", {
+    ...options,
+    timeZone: DISPLAY_TIME_ZONE,
+  }).format(date);
+}

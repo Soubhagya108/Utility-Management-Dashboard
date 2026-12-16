@@ -8,6 +8,10 @@ import {
   Search,
 } from "lucide-react";
 import QualityStatusBadge from "../common/QualityStatusBadge";
+import {
+  formatMeterPlantArea,
+  getMeterTableBanner,
+} from "../../api/electricityMeters";
 import { formatNumber, formatTimestamp } from "../../utils/formatters";
 
 const pageSize = 5;
@@ -31,7 +35,7 @@ function getSortValue(row, column) {
     return row.lastCommunication ? new Date(row.lastCommunication).getTime() : null;
   }
   if (column === "area") {
-    return `${row.plantId} ${row.area}`;
+    return formatMeterPlantArea(row);
   }
   return row[column];
 }
@@ -57,7 +61,7 @@ function compareRows(left, right, column, direction) {
 
 function renderCell(row, column) {
   if (column.key === "area") {
-    return `${row.plantId} / ${row.area}`;
+    return formatMeterPlantArea(row);
   }
   if (column.key === "lastCommunication") {
     return formatTimestamp(row.lastCommunication);
@@ -71,12 +75,20 @@ function renderCell(row, column) {
   return row[column.key] ?? "—";
 }
 
-function ElectricityMeterTable({ rows }) {
+function ElectricityMeterTable({
+  rows,
+  status = "success",
+  error = null,
+  onRetry,
+  unresolvedMeasurements = 0,
+  plantFilter = "",
+}) {
   const [search, setSearch] = useState("");
   const [qualityFilter, setQualityFilter] = useState("all");
   const [sortColumn, setSortColumn] = useState("meterId");
   const [sortDirection, setSortDirection] = useState("ascending");
   const [page, setPage] = useState(1);
+  const statusBanner = getMeterTableBanner({ status, error, plantFilter });
 
   const filteredRows = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
@@ -136,14 +148,55 @@ function ElectricityMeterTable({ rows }) {
     <section className="electricity-panel meter-panel" aria-labelledby="meter-table-title">
       <div className="electricity-panel-heading meter-panel-heading">
         <div>
-          <p className="electricity-kicker">METER MONITORING</p>
+          <p className="electricity-kicker">METER MONITORING · LIVE API</p>
           <h2 id="meter-table-title">Electrical meters</h2>
           <p className="panel-description">
-            Sample meter snapshots with communication and data-quality status.
+            {plantFilter
+              ? `Discovered meters and latest readings for plant ${plantFilter}. Meter names, areas, and kWh totals remain unmapped until confirmed.`
+              : "Discovered meters and latest parameter readings. Meter names, areas, and kWh totals remain unmapped until confirmed."}
           </p>
         </div>
-        <span className="record-count">{rows.length} meters</span>
+        <span className="record-count">
+          {status === "loading" ? "Loading…" : `${rows.length} meters`}
+        </span>
       </div>
+
+      {statusBanner && (
+        <div
+          className={`performance-status-banner is-${statusBanner.kind} meter-status-banner`}
+          role={statusBanner.kind === "error" ? "alert" : "status"}
+          aria-live={statusBanner.kind === "loading" ? "polite" : undefined}
+        >
+          <div className="performance-status-copy">
+            <strong>{statusBanner.title}</strong>
+            <span>{statusBanner.message}</span>
+          </div>
+          {statusBanner.showRetry && onRetry && (
+            <button
+              type="button"
+              className="performance-retry-button"
+              onClick={onRetry}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
+      {unresolvedMeasurements > 0 && status !== "loading" && status !== "error" && (
+        <div
+          className="performance-status-banner is-warning meter-status-banner"
+          role="status"
+        >
+          <strong>Unresolved meter mappings</strong>
+          <span>
+            {unresolvedMeasurements} meter-scoped measurement
+            {unresolvedMeasurements === 1 ? " has" : "s have"} no assigned{" "}
+            <code>meter_id</code> and {unresolvedMeasurements === 1 ? "is" : "are"}{" "}
+            excluded from this table.
+          </span>
+        </div>
+      )}
 
       <div className="table-toolbar">
         <label className="meter-search">
@@ -213,7 +266,25 @@ function ElectricityMeterTable({ rows }) {
             </tr>
           </thead>
           <tbody>
-            {visibleRows.length ? (
+            {status === "loading" ? (
+              <tr>
+                <td className="meter-empty-cell" colSpan={columns.length}>
+                  Loading electricity meters…
+                </td>
+              </tr>
+            ) : status === "error" ? (
+              <tr>
+                <td className="meter-empty-cell" colSpan={columns.length}>
+                  Unable to load electricity meters from the backend API.
+                </td>
+              </tr>
+            ) : status === "empty" ? (
+              <tr>
+                <td className="meter-empty-cell" colSpan={columns.length}>
+                  No discovered meters are available.
+                </td>
+              </tr>
+            ) : visibleRows.length ? (
               visibleRows.map((row) => (
                 <tr key={row.meterId}>
                   {columns.map((column) => (

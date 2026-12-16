@@ -47,6 +47,8 @@ Versioned routes are registered under `http://127.0.0.1:8000/api/v1`, including:
 - `POST /api/v1/electricity/readings`
 - `GET /api/v1/electricity/measurements`
 - `POST /api/v1/electricity/measurements`
+- `GET /api/v1/electricity/meters`
+- `GET /api/v1/electricity/meters/{meter_id}/latest`
 
 The readiness endpoint reports whether the database is unconfigured, ready, or
 unavailable. The readings endpoints read and write database records; they do

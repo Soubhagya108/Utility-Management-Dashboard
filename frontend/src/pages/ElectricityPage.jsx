@@ -13,12 +13,12 @@ import {
   getConsumptionReadings,
   getElectricityKpis,
   getFeederReadings,
-  getMeterTableRows,
 } from "../data/mock/electricityData";
 import {
   getUnitMismatchCount,
   useElectricityMeasurements,
 } from "../hooks/useElectricityMeasurements";
+import { useElectricityMeters } from "../hooks/useElectricityMeters";
 import {
   getApplicableBaseline,
   getApplicableDemandConfiguration,
@@ -39,14 +39,12 @@ function ElectricityPage({
   const [selectedFeeders, setSelectedFeeders] = useState({});
   const [measurement, setMeasurement] = useState("kWh");
   const kpis = useMemo(() => getElectricityKpis(selectedPlant), [selectedPlant]);
-  const meterRows = useMemo(
-    () => getMeterTableRows(selectedPlant),
-    [selectedPlant],
-  );
   const feeders = useMemo(
     () => getFeederReadings(selectedPlant),
     [selectedPlant],
   );
+  const meters = useElectricityMeters();
+  const meterRows = meters.status === "success" ? meters.data.rows : [];
   const consumptionReadings = useMemo(
     () => getConsumptionReadings(selectedPlant, reportingPeriod),
     [selectedPlant, reportingPeriod],
@@ -298,12 +296,14 @@ function ElectricityPage({
             unit="V"
             color="#3478d6"
             readings={voltageReadings}
+            reportingPeriod={reportingPeriod}
           />
           <ElectricalTrendChart
             title="Current trend"
             unit="A"
             color="#7863c8"
             readings={currentReadings}
+            reportingPeriod={reportingPeriod}
           />
           <ElectricalTrendChart
             title="Power factor trend"
@@ -311,11 +311,19 @@ function ElectricityPage({
             axisUnit=""
             color="#1593a2"
             readings={powerFactorReadings}
+            reportingPeriod={reportingPeriod}
           />
         </div>
       </section>
 
-      <ElectricityMeterTable rows={meterRows} />
+      <ElectricityMeterTable
+        rows={meterRows}
+        status={meters.status}
+        error={meters.error}
+        onRetry={meters.refetch}
+        unresolvedMeasurements={meters.data?.unresolvedMeasurements ?? 0}
+        plantFilter={meters.config.plantId}
+      />
 
       <section className="electricity-panel feeder-panel" aria-labelledby="feeder-title">
         <div className="electricity-panel-heading">

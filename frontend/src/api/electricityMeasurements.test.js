@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiError } from "./client.js";
+import { ApiError, requestJson } from "./client.js";
+import {
+  formatTimestamp,
+  formatTrendTimestamp,
+} from "../utils/formatters.js";
 import {
   fetchElectricityMeasurements,
   fetchPerformanceTrends,
@@ -439,4 +443,96 @@ test("getElectricityTrendConfig trims configured Vite environment variables", ()
     { meterId: "METER-101", plantId: "PLANT-1" },
   );
   assert.deepEqual(getElectricityTrendConfig({}), { meterId: "", plantId: "" });
+});
+
+test("requestJson classifies 502, 503, and 504 as service unavailable while preserving network and 4xx errors", async () => {
+  for (const status of [502, 504]) {
+    await assert.rejects(
+      () =>
+        requestJson("/api/v1/electricity/measurements", {
+          fetchImpl: async () => ({
+            ok: false,
+            status,
+            async text() {
+              return "";
+            },
+          }),
+        }),
+      (error) => {
+        assert.ok(error instanceof ApiError);
+        assert.equal(error.status, status);
+        assert.equal(error.isServiceUnavailable, true);
+        assert.equal(error.isNetworkError, false);
+        assert.equal(error.message, "The backend service or database is unavailable.");
+        return true;
+      },
+    );
+  }
+
+  await assert.rejects(
+    () =>
+      requestJson("/api/v1/electricity/measurements", {
+        fetchImpl: async () =>
+          makeJsonResponse({ detail: "The database is unavailable." }, 503),
+      }),
+    (error) => {
+      assert.equal(error.status, 503);
+      assert.equal(error.isServiceUnavailable, true);
+      assert.equal(error.message, "The database is unavailable.");
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    () =>
+      requestJson("/api/v1/electricity/measurements", {
+        fetchImpl: async () =>
+          makeJsonResponse({ detail: [{ loc: ["query", "limit"], msg: "too large" }] }, 422),
+      }),
+    (error) => {
+      assert.equal(error.status, 422);
+      assert.equal(error.isServiceUnavailable, false);
+      assert.equal(error.isValidationError, true);
+      assert.equal(error.message, "query.limit: too large");
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    () =>
+      requestJson("/api/v1/electricity/measurements", {
+        fetchImpl: async () => makeJsonResponse({ detail: "Internal error" }, 500),
+      }),
+    (error) => {
+      assert.equal(error.status, 500);
+      assert.equal(error.isServiceUnavailable, false);
+      assert.equal(error.isNetworkError, false);
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    () =>
+      requestJson("/api/v1/electricity/measurements", {
+        fetchImpl: async () => {
+          throw new TypeError("Failed to fetch");
+        },
+      }),
+    (error) => {
+      assert.equal(error.status, 0);
+      assert.equal(error.isNetworkError, true);
+      assert.equal(error.isServiceUnavailable, false);
+      return true;
+    },
+  );
+});
+
+test("formatTrendTimestamp formats Today, Week, and Month labels in Asia/Kolkata", () => {
+  const sampleUtc = "2026-12-14T08:30:00Z"; // 14 Dec 2026, 14:00 IST
+
+  assert.equal(formatTrendTimestamp(sampleUtc, "Today"), "14:00");
+  assert.equal(formatTrendTimestamp(sampleUtc, "Week"), "14 Dec, 14:00");
+  assert.equal(formatTrendTimestamp(sampleUtc, "Month"), "14 Dec");
+  assert.equal(formatTrendTimestamp("invalid-date", "Week"), "—");
+  assert.equal(formatTimestamp(sampleUtc), "14 Dec 2026, 14:00 IST");
 });
