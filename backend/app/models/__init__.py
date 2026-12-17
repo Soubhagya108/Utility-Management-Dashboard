@@ -1,4 +1,15 @@
+from app.models.area import Area
 from app.models.electricity_measurement import ElectricityMeasurement
 from app.models.electricity_reading import ElectricityReading
+from app.models.engineering_unit import EngineeringUnit
+from app.models.measurement_parameter import MeasurementParameter
+from app.models.plant import Plant
 
-__all__ = ["ElectricityMeasurement", "ElectricityReading"]
+__all__ = [
+    "Area",
+    "ElectricityMeasurement",
+    "ElectricityReading",
+    "EngineeringUnit",
+    "MeasurementParameter",
+    "Plant",
+]

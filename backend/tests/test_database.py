@@ -209,3 +209,102 @@ def test_electricity_model_uses_decimal_columns_and_indexes() -> None:
         power_kw=Decimal("1.9550"),
     )
     assert reading.voltage == Decimal("230.125")
+
+
+def test_master_data_migration_offline_sql_and_sqlite_roundtrip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        settings,
+        "database_url",
+        SecretStr("postgresql+psycopg://user:secret@localhost:5432/testdb"),
+    )
+    backend_dir = Path(__file__).resolve().parents[1]
+    alembic_config = Config(str(backend_dir / "alembic.ini"))
+
+    upgrade_output = StringIO()
+    with redirect_stdout(upgrade_output):
+        command.upgrade(
+            alembic_config,
+            "0002_electricity_measurements:0003_master_data_core",
+            sql=True,
+        )
+
+    upgrade_sql = upgrade_output.getvalue()
+    assert "CREATE TABLE engineering_units" in upgrade_sql
+    assert "CREATE TABLE measurement_parameters" in upgrade_sql
+    assert "CREATE TABLE plants" in upgrade_sql
+    assert "CREATE TABLE areas" in upgrade_sql
+    assert "uq_areas_plant_root_name" in upgrade_sql
+    assert "uq_areas_plant_parent_name" in upgrade_sql
+    assert "INSERT INTO engineering_units" not in upgrade_sql
+    assert "INSERT INTO measurement_parameters" not in upgrade_sql
+
+    downgrade_output = StringIO()
+    with redirect_stdout(downgrade_output):
+        command.downgrade(
+            alembic_config,
+            "0003_master_data_core:0002_electricity_measurements",
+            sql=True,
+        )
+
+    downgrade_sql = downgrade_output.getvalue()
+    assert "DROP INDEX uq_areas_plant_parent_name" in downgrade_sql
+    assert "DROP INDEX uq_areas_plant_root_name" in downgrade_sql
+    assert "DROP TABLE areas" in downgrade_sql
+    assert "DROP TABLE plants" in downgrade_sql
+    assert "DROP TABLE measurement_parameters" in downgrade_sql
+    assert "DROP TABLE engineering_units" in downgrade_sql
+
+    migration = ScriptDirectory.from_config(alembic_config).get_revision(
+        "0003_master_data_core"
+    )
+    assert migration is not None
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "CREATE TABLE electricity_measurements "
+                    "(id INTEGER PRIMARY KEY, marker TEXT NOT NULL)"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO electricity_measurements (id, marker) "
+                    "VALUES (1, 'preserve')"
+                )
+            )
+
+            migration_context = MigrationContext.configure(connection)
+            with Operations.context(migration_context):
+                migration.module.upgrade()
+
+            inspector = inspect(connection)
+            for table_name in (
+                "engineering_units",
+                "measurement_parameters",
+                "plants",
+                "areas",
+                "electricity_measurements",
+            ):
+                assert inspector.has_table(table_name)
+
+            with Operations.context(migration_context):
+                migration.module.downgrade()
+
+            inspector = inspect(connection)
+            assert not inspector.has_table("areas")
+            assert not inspector.has_table("plants")
+            assert not inspector.has_table("measurement_parameters")
+            assert not inspector.has_table("engineering_units")
+            assert inspector.has_table("electricity_measurements")
+            assert (
+                connection.execute(
+                    text("SELECT marker FROM electricity_measurements WHERE id = 1")
+                ).scalar_one()
+                == "preserve"
+            )
+    finally:
+        engine.dispose()

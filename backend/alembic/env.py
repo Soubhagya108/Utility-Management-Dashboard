@@ -3,8 +3,12 @@ from sqlalchemy import create_engine, pool
 
 from app.database.base import Base
 from app.database.session import get_database_url
+from app.models.area import Area  # noqa: F401
 from app.models.electricity_measurement import ElectricityMeasurement  # noqa: F401
 from app.models.electricity_reading import ElectricityReading  # noqa: F401
+from app.models.engineering_unit import EngineeringUnit  # noqa: F401
+from app.models.measurement_parameter import MeasurementParameter  # noqa: F401
+from app.models.plant import Plant  # noqa: F401
 
 
 config = context.config
