@@ -5,6 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.area import Area
+from app.models.equipment import Equipment
 from app.models.plant import Plant
 from app.schemas.area import (
     AreaCreate,
@@ -225,6 +226,16 @@ def update_area(
         if active_child is not None:
             raise MasterDataConflictError(
                 f"Cannot deactivate area '{area_id}' while active child areas exist."
+            )
+        active_equipment = db.scalar(
+            select(Equipment.equipment_id).where(
+                Equipment.area_id == area_id,
+                Equipment.is_active.is_(True),
+            )
+        )
+        if active_equipment is not None:
+            raise MasterDataConflictError(
+                f"Cannot deactivate area '{area_id}' while active equipment references it."
             )
 
     if next_is_active is True:

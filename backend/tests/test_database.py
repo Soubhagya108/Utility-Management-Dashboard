@@ -308,3 +308,89 @@ def test_master_data_migration_offline_sql_and_sqlite_roundtrip(
             )
     finally:
         engine.dispose()
+
+
+def test_equipment_migration_offline_sql_and_sqlite_roundtrip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        settings,
+        "database_url",
+        SecretStr("postgresql+psycopg://user:secret@localhost:5432/testdb"),
+    )
+    backend_dir = Path(__file__).resolve().parents[1]
+    alembic_config = Config(str(backend_dir / "alembic.ini"))
+
+    upgrade_output = StringIO()
+    with redirect_stdout(upgrade_output):
+        command.upgrade(
+            alembic_config,
+            "0003_master_data_core:0004_equipment_registry",
+            sql=True,
+        )
+
+    upgrade_sql = upgrade_output.getvalue()
+    assert "CREATE TABLE equipment" in upgrade_sql
+    assert "uq_equipment_plant_equipment_code" in upgrade_sql
+    assert "ix_equipment_plant_active" in upgrade_sql
+    assert "ix_equipment_area_id" in upgrade_sql
+
+    downgrade_output = StringIO()
+    with redirect_stdout(downgrade_output):
+        command.downgrade(
+            alembic_config,
+            "0004_equipment_registry:0003_master_data_core",
+            sql=True,
+        )
+
+    downgrade_sql = downgrade_output.getvalue()
+    assert "DROP INDEX ix_equipment_plant_active" in downgrade_sql
+    assert "DROP TABLE equipment" in downgrade_sql
+
+    script_dir = ScriptDirectory.from_config(alembic_config)
+    migration_0003 = script_dir.get_revision("0003_master_data_core")
+    migration_0004 = script_dir.get_revision("0004_equipment_registry")
+    assert migration_0003 is not None
+    assert migration_0004 is not None
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "CREATE TABLE electricity_measurements "
+                    "(id INTEGER PRIMARY KEY, marker TEXT NOT NULL)"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO electricity_measurements (id, marker) "
+                    "VALUES (1, 'preserve-eq')"
+                )
+            )
+
+            migration_context = MigrationContext.configure(connection)
+            with Operations.context(migration_context):
+                migration_0003.module.upgrade()
+                migration_0004.module.upgrade()
+
+            inspector = inspect(connection)
+            assert inspector.has_table("equipment")
+            assert inspector.has_table("electricity_measurements")
+
+            with Operations.context(migration_context):
+                migration_0004.module.downgrade()
+
+            inspector = inspect(connection)
+            assert not inspector.has_table("equipment")
+            assert inspector.has_table("plants")
+            assert inspector.has_table("areas")
+            assert inspector.has_table("electricity_measurements")
+            assert (
+                connection.execute(
+                    text("SELECT marker FROM electricity_measurements WHERE id = 1")
+                ).scalar_one()
+                == "preserve-eq"
+            )
+    finally:
+        engine.dispose()

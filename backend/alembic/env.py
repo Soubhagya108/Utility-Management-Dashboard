@@ -7,6 +7,7 @@ from app.models.area import Area  # noqa: F401
 from app.models.electricity_measurement import ElectricityMeasurement  # noqa: F401
 from app.models.electricity_reading import ElectricityReading  # noqa: F401
 from app.models.engineering_unit import EngineeringUnit  # noqa: F401
+from app.models.equipment import Equipment  # noqa: F401
 from app.models.measurement_parameter import MeasurementParameter  # noqa: F401
 from app.models.plant import Plant  # noqa: F401
 

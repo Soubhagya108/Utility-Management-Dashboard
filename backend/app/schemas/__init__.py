@@ -30,6 +30,13 @@ from app.schemas.engineering_unit import (
     EngineeringUnitResponse,
     EngineeringUnitUpdate,
 )
+from app.schemas.equipment import (
+    EquipmentCreate,
+    EquipmentFilters,
+    EquipmentListResponse,
+    EquipmentResponse,
+    EquipmentUpdate,
+)
 from app.schemas.measurement_parameter import (
     MeasurementParameterCreate,
     MeasurementParameterFilters,
@@ -68,6 +75,11 @@ __all__ = [
     "EngineeringUnitListResponse",
     "EngineeringUnitResponse",
     "EngineeringUnitUpdate",
+    "EquipmentCreate",
+    "EquipmentFilters",
+    "EquipmentListResponse",
+    "EquipmentResponse",
+    "EquipmentUpdate",
     "MeasurementParameterCreate",
     "MeasurementParameterFilters",
     "MeasurementParameterListResponse",

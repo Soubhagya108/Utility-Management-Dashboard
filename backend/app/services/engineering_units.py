@@ -5,6 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models.engineering_unit import EngineeringUnit
+from app.models.equipment import Equipment
 from app.models.measurement_parameter import MeasurementParameter
 from app.schemas.engineering_unit import (
     EngineeringUnitCreate,
@@ -119,6 +120,17 @@ def update_unit(
             raise MasterDataConflictError(
                 f"Cannot deactivate engineering unit '{unit_code}' while active "
                 "measurement parameters reference it."
+            )
+        active_equipment = db.scalar(
+            select(Equipment.equipment_id).where(
+                Equipment.rated_capacity_unit == unit_code,
+                Equipment.is_active.is_(True),
+            )
+        )
+        if active_equipment is not None:
+            raise MasterDataConflictError(
+                f"Cannot deactivate engineering unit '{unit_code}' while active "
+                "equipment references it."
             )
 
     for field_name, value in updates.items():
