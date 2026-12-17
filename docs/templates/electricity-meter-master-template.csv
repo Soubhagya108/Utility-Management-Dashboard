@@ -1,0 +1,1 @@
+plant_id,plant_name,meter_id,meter_name,area_name,feeder_name,meter_role,parent_meter_id,include_in_plant_total,energy_reading_mode,energy_interval_minutes,register_max_value,voltage_level_kv,unit,communication_protocol,communication_address,is_active,remarks

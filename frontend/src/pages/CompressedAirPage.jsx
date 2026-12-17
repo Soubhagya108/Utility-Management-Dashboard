@@ -132,8 +132,9 @@ function CompressedAirPage({ selectedPlant, reportingPeriod, baselineRecords = [
         </div>
         <p className="air-kpi-method-note">
           Specific power uses valid paired power-demand and positive airflow
-          readings. Availability is based only on valid or stale operating-state
-          samples.
+          readings. Header pressure remains unavailable until distinct header
+          points and approved low/high pressure bands are configured. Availability
+          is based only on valid or stale operating-state samples.
         </p>
       </section>
 

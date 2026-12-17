@@ -7,6 +7,7 @@ import FeederConsumptionChart from "../components/charts/FeederConsumptionChart"
 import QualityStatusBadge from "../components/common/QualityStatusBadge";
 import BaselineIndicator from "../components/common/BaselineIndicator";
 import KpiCard from "../components/cards/KpiCard";
+import ElectricityFlowDistribution from "../components/flows/ElectricityFlowDistribution";
 import ElectricityMeterTable from "../components/tables/ElectricityMeterTable";
 import {
   DEMO_SNAPSHOT_TIMESTAMP,
@@ -163,8 +164,9 @@ function ElectricityPage({
 
       <section className="electricity-kpi-section" aria-label="Electricity key performance indicators">
         <p className="electricity-kpi-caption">
-          Latest snapshot. KPI aggregates use valid meter readings only; missing, invalid,
-          and offline readings are not treated as zero.
+          Latest snapshot. Additive totals use valid incoming boundary readings only (sub-feeders
+          excluded to avoid double counting); plant Power Factor remains unavailable until an
+          approved aggregation basis is configured.
         </p>
         <div className="electricity-kpi-grid">
           {kpis.map((kpi) => (
@@ -172,7 +174,12 @@ function ElectricityPage({
               key={kpi.title}
               {...kpi}
               reportingPeriod={reportingPeriod}
-              value={formatNumber(kpi.value, kpi.precision)}
+              value={
+                kpi.value === null
+                  ? "Unavailable"
+                  : formatNumber(kpi.value, kpi.precision)
+              }
+              unit={kpi.value === null ? "" : kpi.unit}
             />
           ))}
         </div>
@@ -315,6 +322,12 @@ function ElectricityPage({
           />
         </div>
       </section>
+
+      <ElectricityFlowDistribution
+        key={selectedPlant}
+        selectedPlant={selectedPlant}
+        reportingPeriod={reportingPeriod}
+      />
 
       <ElectricityMeterTable
         rows={meterRows}

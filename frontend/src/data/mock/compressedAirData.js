@@ -435,12 +435,6 @@ function validPeriodValues(plantId, parameter, reportingPeriod) {
   );
 }
 
-function averageOrMissing(values) {
-  return values.length
-    ? values.reduce((total, value) => total + value, 0) / values.length
-    : null;
-}
-
 function getAvailability(plantId) {
   const states = getSnapshotReadings(plantId, "operatingState").filter(
     (reading) =>
@@ -478,7 +472,6 @@ function getSpecificPower(plantId, compressorId) {
 
 export function getCompressedAirKpis(plantId, reportingPeriod) {
   const validFlows = validSnapshotValues(plantId, "flowRate");
-  const validPressures = validSnapshotValues(plantId, "operatingPressure");
   const validFlowPowerPairs = airCompressors
     .filter((compressor) => compressor.plantId === plantId)
     .map((compressor) => ({
@@ -528,8 +521,10 @@ export function getCompressedAirKpis(plantId, reportingPeriod) {
       precision: 1,
     },
     {
-      title: "Average Operating Pressure",
-      value: averageOrMissing(validPressures),
+      // Header pressure must be evaluated per distinct header against approved bands
+      // (AIR-04); never average across individual compressors or mixed operating states.
+      title: "Header Pressure",
+      value: null,
       unit: "bar",
       icon: Gauge,
       tone: "violet",

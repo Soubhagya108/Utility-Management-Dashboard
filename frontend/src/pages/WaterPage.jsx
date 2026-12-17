@@ -94,9 +94,9 @@ function WaterPage({ selectedPlant, reportingPeriod, baselineRecords = [] }) {
 
       <section className="water-kpi-section" aria-label="Water key performance indicators">
         <p className="water-kpi-caption">
-          KPI totals use valid readings only. Intensity uses the illustrative
-          production sample when available; reuse requires valid total and reuse
-          measurements.
+          KPI totals use valid readings only. Water intensity remains unavailable
+          until time- and scope-aligned production data is configured; reuse requires
+          valid total and reuse measurements.
         </p>
         <div className="water-kpi-grid">
           {kpis.map((kpi) => (

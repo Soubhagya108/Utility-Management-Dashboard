@@ -1,5 +1,4 @@
 import { Activity, Droplet, Gauge, RefreshCw } from "lucide-react";
-import { plantData } from "./plantData.js";
 
 export const WATER_DEMO_SNAPSHOT_TIMESTAMP = "2026-12-02T05:30:00.000Z";
 
@@ -327,17 +326,6 @@ function getValidSnapshotValues(plantId, parameter) {
     .map((reading) => reading.value);
 }
 
-function getProductionUnits(plantId) {
-  const production = plantData[plantId]?.production;
-  const value =
-    typeof production === "number"
-      ? production
-      : typeof production === "string"
-        ? Number(production.replace(/,/g, ""))
-        : NaN;
-  return Number.isFinite(value) && value > 0 ? value : null;
-}
-
 export function getWaterKpis(plantId) {
   const totalConsumption = sumOrMissing(
     getValidSnapshotValues(plantId, "totalVolume"),
@@ -348,7 +336,6 @@ export function getWaterKpis(plantId) {
   const reusedVolume = sumOrMissing(
     getValidSnapshotValues(plantId, "reusedVolume"),
   );
-  const productionUnits = getProductionUnits(plantId);
 
   return [
     {
@@ -368,11 +355,10 @@ export function getWaterKpis(plantId) {
       precision: 1,
     },
     {
+      // Water consumption intensity requires time- and scope-aligned production output
+      // (PRD-01 / WAT-04); never divide period water totals by static snapshot production.
       title: "Water Consumption Intensity",
-      value:
-        totalConsumption !== null && productionUnits !== null
-          ? totalConsumption / productionUnits
-          : null,
+      value: null,
       unit: "KL/unit",
       icon: Gauge,
       tone: "violet",

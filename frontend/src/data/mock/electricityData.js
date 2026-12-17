@@ -344,6 +344,33 @@ function getValidValues(plantId, parameter) {
     .map((reading) => reading.value);
 }
 
+const incomingMeterIdsByPlant = new Map(
+  plants.map((plant) => [
+    plant.plantId,
+    new Set(
+      electricityMeters
+        .filter(
+          (meter) =>
+            meter.plantId === plant.plantId &&
+            meter.feederName === "Incoming supply",
+        )
+        .map((meter) => meter.meterId),
+    ),
+  ]),
+);
+
+function getValidIncomingValues(plantId, parameter) {
+  const incomingMeterIds = incomingMeterIdsByPlant.get(plantId) ?? new Set();
+  return getSnapshotReadings(plantId, parameter)
+    .filter(
+      (reading) =>
+        incomingMeterIds.has(reading.meterId) &&
+        reading.qualityStatus === "valid" &&
+        Number.isFinite(reading.value),
+    )
+    .map((reading) => reading.value);
+}
+
 function sumOrMissing(values) {
   return values.length ? values.reduce((total, value) => total + value, 0) : null;
 }
@@ -355,10 +382,13 @@ function averageOrMissing(values) {
 }
 
 export function getElectricityKpis(plantId) {
+  // Isolate additive plant totals to incoming boundary meters only so downstream
+  // sub-feeders (e.g. Assembly/Utilities/Workshop) are never double-counted.
+  // Production multi-incomer / DG aggregation rules remain subject to plant sign-off.
   return [
     {
       title: "Total Energy Consumption",
-      value: sumOrMissing(getValidValues(plantId, "energyConsumption")),
+      value: sumOrMissing(getValidIncomingValues(plantId, "energyConsumption")),
       unit: "kWh",
       icon: Zap,
       tone: "blue",
@@ -366,7 +396,7 @@ export function getElectricityKpis(plantId) {
     },
     {
       title: "Current Power Demand",
-      value: sumOrMissing(getValidValues(plantId, "currentDemand")),
+      value: sumOrMissing(getValidIncomingValues(plantId, "currentDemand")),
       unit: "kW",
       icon: Activity,
       tone: "cyan",
@@ -374,15 +404,17 @@ export function getElectricityKpis(plantId) {
     },
     {
       title: "Maximum Demand",
-      value: sumOrMissing(getValidValues(plantId, "maximumDemand")),
+      value: sumOrMissing(getValidIncomingValues(plantId, "maximumDemand")),
       unit: "kVA",
       icon: Gauge,
       tone: "violet",
       precision: 0,
     },
     {
+      // Plant-level Power Factor aggregation basis (e.g. kWh/kVAh or approved incomer point)
+      // is unconfirmed; do not present an unweighted arithmetic mean as a valid KPI.
       title: "Power Factor",
-      value: averageOrMissing(getValidValues(plantId, "powerFactor")),
+      value: null,
       unit: "",
       icon: Activity,
       tone: "amber",

@@ -4,6 +4,7 @@ import "../App.css";
 import KpiCard from "../components/cards/KpiCard";
 import BaselineIndicator from "../components/common/BaselineIndicator";
 import ElectricalDemandMonitoring from "../components/charts/ElectricalDemandMonitoring";
+import ElectricityFlowPreview from "../components/flows/ElectricityFlowPreview";
 import HistoricalConsumptionAnalytics from "../components/charts/HistoricalConsumptionAnalytics";
 import Sidebar from "../components/layout/Sidebar";
 import { periods, plantData } from "../data/mock/plantData";
@@ -21,7 +22,6 @@ import {
 import {
   DEMO_SNAPSHOT_TIMESTAMP,
   getConsumptionReadings as getElectricityConsumptionReadings,
-  getPerformanceReadings,
 } from "../data/mock/electricityData";
 import { getWaterConsumptionReadings } from "../data/mock/waterData";
 import { getAirConsumptionReadings } from "../data/mock/compressedAirData";
@@ -30,7 +30,6 @@ import {
   getGasConfiguration,
 } from "../data/mock/gasData";
 import {
-  averageValidReadings,
   calculateBaselineComparison,
   baselinePeriodForReportingPeriod,
   sumValidPeriodReadings,
@@ -93,6 +92,15 @@ function DashboardPage() {
   const handleSidebarNavigate = (page) => {
     setActivePage(page);
     setIsMobileSidebarOpen(false);
+  };
+  const handleOpenElectricityFlow = () => {
+    setActivePage("Electricity");
+    setIsMobileSidebarOpen(false);
+    window.setTimeout(() => {
+      document
+        .getElementById("electricity-flow-distribution")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120);
   };
   const currentPlant = plantData[selectedPlant];
   const isElectricityPage = activePage === "Electricity";
@@ -172,10 +180,14 @@ function DashboardPage() {
     );
   }, [baselineRecords, selectedPlant, selectedPeriod]);
   const powerFactorComparison = useMemo(() => {
-    const actual =
-      selectedPeriod === "Today"
-        ? averageValidReadings(getPerformanceReadings(selectedPlant, "powerFactor"))
-        : averageValidReadings([]);
+    // Plant-level Power Factor requires an approved aggregation basis (kWh/kVAh weighting
+    // or designated incomer point). Do not present an unweighted arithmetic average.
+    const actual = {
+      value: null,
+      effectiveDate: DEMO_SNAPSHOT_TIMESTAMP.slice(0, 10),
+      qualityStatus: "unavailable",
+      staleCount: 0,
+    };
 
     return {
       ...actual,
@@ -475,6 +487,12 @@ function DashboardPage() {
             <HistoricalConsumptionAnalytics
               selectedPlant={selectedPlant}
               showUtilitySelector
+            />
+
+            <ElectricityFlowPreview
+              selectedPlant={selectedPlant}
+              reportingPeriod={selectedPeriod}
+              onOpenFlowView={handleOpenElectricityFlow}
             />
 
             <section className="management-indicators" aria-labelledby="management-indicators-heading">
