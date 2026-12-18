@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.area import Area
 from app.models.equipment import Equipment
+from app.models.meter import Meter
 from app.models.plant import Plant
 from app.schemas.area import (
     AreaCreate,
@@ -236,6 +237,16 @@ def update_area(
         if active_equipment is not None:
             raise MasterDataConflictError(
                 f"Cannot deactivate area '{area_id}' while active equipment references it."
+            )
+        active_meter = db.scalar(
+            select(Meter.meter_id).where(
+                Meter.area_id == area_id,
+                Meter.is_active.is_(True),
+            )
+        )
+        if active_meter is not None:
+            raise MasterDataConflictError(
+                f"Cannot deactivate area '{area_id}' while active meters reference it."
             )
 
     if next_is_active is True:

@@ -9,7 +9,14 @@ from app.models.electricity_reading import ElectricityReading  # noqa: F401
 from app.models.engineering_unit import EngineeringUnit  # noqa: F401
 from app.models.equipment import Equipment  # noqa: F401
 from app.models.measurement_parameter import MeasurementParameter  # noqa: F401
+from app.models.meter import (  # noqa: F401
+    Meter,
+    MeterEquipmentLink,
+    MeterParameter,
+    MeterParameterMapping,
+)
 from app.models.plant import Plant  # noqa: F401
+from app.models.telemetry_source import TelemetrySource  # noqa: F401
 
 
 config = context.config

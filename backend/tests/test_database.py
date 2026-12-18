@@ -394,3 +394,144 @@ def test_equipment_migration_offline_sql_and_sqlite_roundtrip(
             )
     finally:
         engine.dispose()
+
+
+def test_meter_registry_migration_offline_sql_and_sqlite_roundtrip(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import redirect_stdout
+    from pydantic import SecretStr
+    from sqlalchemy.engine import make_url
+
+    db_file = tmp_path / "migration_0005_test.db"
+    backend_dir = Path(__file__).resolve().parents[1]
+    alembic_ini = backend_dir / "alembic.ini"
+
+    monkeypatch.setattr(
+        "app.database.session.settings.database_url",
+        SecretStr("postgresql+psycopg://user:pass@localhost:5432/dummy"),
+    )
+
+    upgrade_buf = StringIO()
+    cfg_up = Config(str(alembic_ini), stdout=upgrade_buf)
+    cfg_up.set_main_option("script_location", str(backend_dir / "alembic"))
+    with redirect_stdout(upgrade_buf):
+        command.upgrade(
+            cfg_up,
+            "0004_equipment_registry:0005_meter_registry",
+            sql=True,
+        )
+    upgrade_sql = upgrade_buf.getvalue()
+    for table_name in (
+        "telemetry_sources",
+        "meters",
+        "meter_equipment_links",
+        "meter_parameters",
+        "meter_parameter_mappings",
+    ):
+        assert f"CREATE TABLE {table_name}" in upgrade_sql
+    assert "uq_mpm_active_open_end" in upgrade_sql
+    assert "plant_total_scope_guard" in upgrade_sql
+    assert "utility_type_not_production" in upgrade_sql
+    assert "sign_handling" not in upgrade_sql.lower()
+
+    downgrade_buf = StringIO()
+    cfg_down = Config(str(alembic_ini), stdout=downgrade_buf)
+    cfg_down.set_main_option("script_location", str(backend_dir / "alembic"))
+    with redirect_stdout(downgrade_buf):
+        command.downgrade(
+            cfg_down,
+            "0005_meter_registry:0004_equipment_registry",
+            sql=True,
+        )
+    downgrade_sql = downgrade_buf.getvalue()
+    for table_name in (
+        "meter_parameter_mappings",
+        "meter_parameters",
+        "meter_equipment_links",
+        "meters",
+        "telemetry_sources",
+    ):
+        assert f"DROP TABLE {table_name}" in downgrade_sql
+
+    monkeypatch.setattr(
+        "app.database.session.get_database_url",
+        lambda configuration=None: make_url(f"sqlite:///{db_file.as_posix()}"),
+    )
+
+    cfg_sqlite = Config(str(alembic_ini))
+    cfg_sqlite.set_main_option("script_location", str(backend_dir / "alembic"))
+    command.upgrade(cfg_sqlite, "0005_meter_registry")
+
+    engine = create_engine(f"sqlite:///{db_file.as_posix()}")
+    try:
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            for table_name in (
+                "electricity_readings",
+                "electricity_measurements",
+                "engineering_units",
+                "measurement_parameters",
+                "plants",
+                "areas",
+                "equipment",
+                "telemetry_sources",
+                "meters",
+                "meter_equipment_links",
+                "meter_parameters",
+                "meter_parameter_mappings",
+            ):
+                assert inspector.has_table(table_name)
+
+            mapping_cols = {
+                col["name"]
+                for col in inspector.get_columns("meter_parameter_mappings")
+            }
+            assert "sign_handling" not in mapping_cols
+
+            em_fks = inspector.get_foreign_keys("electricity_measurements")
+            assert not any(
+                fk["referred_table"] in ("meters", "equipment")
+                for fk in em_fks
+            )
+
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    """
+                    INSERT INTO electricity_measurements (
+                        id, meter_id, scope, parameter, value, unit, timestamp, quality_status
+                    )
+                    VALUES (
+                        1, 'LEGACY-MTR-1', 'meter', 'power_kw', 42.5, 'kW',
+                        '2026-01-01 00:00:00+00:00', 'valid'
+                    )
+                    """
+                )
+            )
+
+        command.downgrade(cfg_sqlite, "0004_equipment_registry")
+
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            for table_name in (
+                "telemetry_sources",
+                "meters",
+                "meter_equipment_links",
+                "meter_parameters",
+                "meter_parameter_mappings",
+            ):
+                assert not inspector.has_table(table_name)
+            assert inspector.has_table("equipment")
+            assert inspector.has_table("electricity_measurements")
+            assert (
+                connection.execute(
+                    text(
+                        "SELECT meter_id FROM electricity_measurements WHERE id = 1"
+                    )
+                ).scalar_one()
+                == "LEGACY-MTR-1"
+            )
+    finally:
+        engine.dispose()

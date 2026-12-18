@@ -250,3 +250,23 @@ $env:CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 - `requirements.txt` lists runtime and test dependencies.
 - `.env.example` documents environment configuration without containing
   secrets.
+
+## Security & Deployment Blockers
+
+> **DEPLOYMENT BLOCKER — AUTHENTICATION & AUTHORIZATION REQUIRED:**
+> Neither authentication nor role-based access control (RBAC) is currently
+> implemented on any API endpoint (including legacy electricity endpoints and
+> Phase 1 master-data/meter-registry endpoints). Do **not** expose this
+> application to plant networks, OT/IT bridge interfaces, or corporate networks
+> until authentication and authorization are implemented and verified.
+
+## Known Technical Risks (Future Hardening)
+
+- **Bounded-window mapping overlap concurrency:** Active open-ended mappings
+  (`effective_to IS NULL`) are enforced atomically at the database level via the
+  partial unique index `uq_mpm_active_open_end`. Overlapping bounded time windows
+  (`effective_from`/`effective_to`) are currently validated in the service layer
+  without row-level locking; future hardening should serialize updates against
+  the parent `meter_parameters` row (`SELECT ... FOR UPDATE`) or add a
+  PostgreSQL `EXCLUDE USING gist` range constraint before high-concurrency admin
+  usage.

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.engineering_unit import EngineeringUnit
 from app.models.measurement_parameter import MeasurementParameter
+from app.models.meter import MeterParameter
 from app.schemas.measurement_parameter import (
     MeasurementParameterCreate,
     MeasurementParameterFilters,
@@ -128,6 +129,19 @@ def update_parameter(
     updates = payload.model_dump(exclude_unset=True)
     next_unit_code = updates.get("default_unit_code", parameter.default_unit_code)
     next_is_active = updates.get("is_active", parameter.is_active)
+
+    if parameter.is_active and next_is_active is False:
+        active_meter_param = db.scalar(
+            select(MeterParameter.id).where(
+                MeterParameter.parameter_code == parameter_code,
+                MeterParameter.is_active.is_(True),
+            )
+        )
+        if active_meter_param is not None:
+            raise MasterDataConflictError(
+                f"Cannot deactivate measurement parameter '{parameter_code}' "
+                "while active meter parameters reference it."
+            )
 
     if "default_unit_code" in updates or next_is_active is True:
         _require_active_unit(db, next_unit_code)

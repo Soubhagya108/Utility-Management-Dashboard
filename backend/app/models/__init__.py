@@ -4,7 +4,14 @@ from app.models.electricity_reading import ElectricityReading
 from app.models.engineering_unit import EngineeringUnit
 from app.models.equipment import Equipment
 from app.models.measurement_parameter import MeasurementParameter
+from app.models.meter import (
+    Meter,
+    MeterEquipmentLink,
+    MeterParameter,
+    MeterParameterMapping,
+)
 from app.models.plant import Plant
+from app.models.telemetry_source import TelemetrySource
 
 __all__ = [
     "Area",
@@ -13,5 +20,10 @@ __all__ = [
     "EngineeringUnit",
     "Equipment",
     "MeasurementParameter",
+    "Meter",
+    "MeterEquipmentLink",
+    "MeterParameter",
+    "MeterParameterMapping",
     "Plant",
+    "TelemetrySource",
 ]

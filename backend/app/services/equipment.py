@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.area import Area
 from app.models.engineering_unit import EngineeringUnit
 from app.models.equipment import Equipment
+from app.models.meter import Meter, MeterEquipmentLink
 from app.models.plant import Plant
 from app.schemas.equipment import (
     EquipmentCreate,
@@ -244,6 +245,21 @@ def update_equipment(
         "rated_capacity_unit", equipment.rated_capacity_unit
     )
     next_is_active = updates.get("is_active", equipment.is_active)
+
+    if equipment.is_active and next_is_active is False:
+        active_linked_meter = db.scalar(
+            select(Meter.meter_id)
+            .join(MeterEquipmentLink, Meter.meter_id == MeterEquipmentLink.meter_id)
+            .where(
+                MeterEquipmentLink.equipment_id == equipment_id,
+                Meter.is_active.is_(True),
+            )
+        )
+        if active_linked_meter is not None:
+            raise MasterDataConflictError(
+                f"Cannot deactivate equipment '{equipment_id}' while active "
+                "meters are linked to it."
+            )
 
     if (next_capacity_value is None) != (next_capacity_unit is None):
         raise MasterDataValidationError(

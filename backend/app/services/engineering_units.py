@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.engineering_unit import EngineeringUnit
 from app.models.equipment import Equipment
 from app.models.measurement_parameter import MeasurementParameter
+from app.models.meter import MeterParameter, MeterParameterMapping
 from app.schemas.engineering_unit import (
     EngineeringUnitCreate,
     EngineeringUnitFilters,
@@ -131,6 +132,28 @@ def update_unit(
             raise MasterDataConflictError(
                 f"Cannot deactivate engineering unit '{unit_code}' while active "
                 "equipment references it."
+            )
+        active_meter_param = db.scalar(
+            select(MeterParameter.id).where(
+                MeterParameter.target_unit_code == unit_code,
+                MeterParameter.is_active.is_(True),
+            )
+        )
+        if active_meter_param is not None:
+            raise MasterDataConflictError(
+                f"Cannot deactivate engineering unit '{unit_code}' while active "
+                "meter parameters use it as target_unit_code."
+            )
+        active_mapping = db.scalar(
+            select(MeterParameterMapping.id).where(
+                MeterParameterMapping.source_unit_code == unit_code,
+                MeterParameterMapping.is_active.is_(True),
+            )
+        )
+        if active_mapping is not None:
+            raise MasterDataConflictError(
+                f"Cannot deactivate engineering unit '{unit_code}' while active "
+                "meter parameter mappings use it as source_unit_code."
             )
 
     for field_name, value in updates.items():
