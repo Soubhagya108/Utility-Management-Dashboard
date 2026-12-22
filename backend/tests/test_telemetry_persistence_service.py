@@ -1,13 +1,16 @@
 """Focused tests for the Milestone 4D telemetry persistence service."""
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
 import os
+import threading
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, event, select
-from sqlalchemy.engine import Engine
+from sqlalchemy import create_engine, event, select, text
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -896,18 +899,627 @@ def test_idempotent_multi_batch_and_repeated_submission() -> None:
         engine.dispose()
 
 
-@pytest.mark.skipif(
-    not os.environ.get("TEST_POSTGRES_URL"),
-    reason="PostgreSQL row-locking concurrency test requires an isolated TEST_POSTGRES_URL database.",
+_PG_REASON = (
+    "PostgreSQL integration/concurrency tests require an isolated TEST_POSTGRES_URL database."
 )
-def test_postgresql_for_update_locking_sql_when_configured() -> None:
-    from sqlalchemy import create_engine as pg_create_engine
 
-    pg_engine = pg_create_engine(os.environ["TEST_POSTGRES_URL"])
+
+def _require_isolated_postgres_engine() -> Engine:
+    raw_url = os.environ.get("TEST_POSTGRES_URL")
+    if not raw_url:
+        pytest.skip(_PG_REASON)
+    parsed = make_url(raw_url)
+    if parsed.get_backend_name() != "postgresql":
+        pytest.fail("TEST_POSTGRES_URL must be a PostgreSQL URL.")
+    if parsed.database in ("utility_dashboard", "utility_dashboard_test", "postgres"):
+        pytest.fail(
+            f"Safety guard refused TEST_POSTGRES_URL pointing at protected database '{parsed.database}'."
+        )
+    return create_engine(
+        raw_url,
+        pool_pre_ping=True,
+        pool_size=6,
+        max_overflow=6,
+        future=True,
+    )
+
+
+@contextmanager
+def _isolated_pg_fixture():
+    """Provision synthetic PostgreSQL master-data rows and clean them up in reverse FK order."""
+    pg_engine = _require_isolated_postgres_engine()
+    tok = uuid4().hex[:8]
+    u_kw = f"kw_pg_{tok}"
+    u_pf = f"pf_pg_{tok}"
+    p_ap = f"ap_pg_{tok}"
+    p_pf = f"pf_pg_{tok}"
+    plant_id = f"PLT-PG-{tok}"
+    src_a = f"SRC-PG-A-{tok}"
+    src_b = f"SRC-PG-B-{tok}"
+    m1_id = f"MTR-PG-1-{tok}"
+    m2_id = f"MTR-PG-2-{tok}"
+    mp_ids: list[int] = []
+
     try:
-        with Session(bind=pg_engine) as db:
-            locked = lock_meter_parameters_for_update(db, [20, 10])
-            assert list(locked.keys()) == sorted(locked.keys())
-            db.rollback()
+        with Session(bind=pg_engine, expire_on_commit=False) as db:
+            db.add_all(
+                [
+                    EngineeringUnit(unit_code=u_kw, display_symbol="kW", quantity_type="power"),
+                    EngineeringUnit(
+                        unit_code=u_pf, display_symbol="PF", quantity_type="dimensionless"
+                    ),
+                ]
+            )
+            db.flush()
+            db.add_all(
+                [
+                    MeasurementParameter(
+                        parameter_code=p_ap,
+                        display_name="PG Active Power",
+                        utility_type="electricity",
+                        default_unit_code=u_kw,
+                        value_semantics="instantaneous",
+                    ),
+                    MeasurementParameter(
+                        parameter_code=p_pf,
+                        display_name="PG Power Factor",
+                        utility_type="electricity",
+                        default_unit_code=u_pf,
+                        value_semantics="instantaneous",
+                        min_valid_value=Decimal("-1"),
+                        max_valid_value=Decimal("1"),
+                    ),
+                ]
+            )
+            db.add_all(
+                [
+                    Plant(plant_id=plant_id, plant_code=plant_id, plant_name=f"PG Plant {tok}"),
+                    TelemetrySource(
+                        source_id=src_a,
+                        source_name="PG Source A",
+                        source_type="manual",
+                        default_timezone="UTC",
+                    ),
+                    TelemetrySource(
+                        source_id=src_b,
+                        source_name="PG Source B",
+                        source_type="manual",
+                        default_timezone="UTC",
+                    ),
+                ]
+            )
+            db.flush()
+            db.add_all(
+                [
+                    Meter(
+                        meter_id=m1_id,
+                        meter_name="PG Meter 1",
+                        utility_type="electricity",
+                        scope_type="plant",
+                        plant_id=plant_id,
+                        include_in_plant_total=False,
+                    ),
+                    Meter(
+                        meter_id=m2_id,
+                        meter_name="PG Meter 2",
+                        utility_type="electricity",
+                        scope_type="plant",
+                        plant_id=plant_id,
+                        include_in_plant_total=False,
+                    ),
+                ]
+            )
+            db.flush()
+            mp_m1_ap = MeterParameter(
+                meter_id=m1_id,
+                parameter_code=p_ap,
+                target_unit_code=u_kw,
+                reading_mode="instantaneous",
+                dedup_policy="latest_wins",
+            )
+            mp_m1_pf = MeterParameter(
+                meter_id=m1_id,
+                parameter_code=p_pf,
+                target_unit_code=u_pf,
+                reading_mode="instantaneous",
+                dedup_policy="flag_conflict",
+            )
+            mp_m2_ap = MeterParameter(
+                meter_id=m2_id,
+                parameter_code=p_ap,
+                target_unit_code=u_kw,
+                reading_mode="instantaneous",
+                dedup_policy="latest_wins",
+            )
+            db.add_all([mp_m1_ap, mp_m1_pf, mp_m2_ap])
+            db.flush()
+            mp_ids = [mp_m1_ap.id, mp_m1_pf.id, mp_m2_ap.id]
+
+            db.add_all(
+                [
+                    MeterParameterMapping(
+                        meter_parameter_id=mp_m1_ap.id,
+                        source_id=src_a,
+                        priority=1,
+                        source_measurement="ENERGY_DATA/PG",
+                        source_field="ActivePowerAVG",
+                        source_unit_code=u_kw,
+                        mapping_status="verified",
+                    ),
+                    MeterParameterMapping(
+                        meter_parameter_id=mp_m1_ap.id,
+                        source_id=src_b,
+                        priority=2,
+                        source_measurement="ENERGY_DATA/PG",
+                        source_field="ActivePowerAVG",
+                        source_unit_code=u_kw,
+                        mapping_status="verified",
+                    ),
+                    MeterParameterMapping(
+                        meter_parameter_id=mp_m1_pf.id,
+                        source_id=src_a,
+                        priority=1,
+                        source_measurement="ENERGY_DATA/PG",
+                        source_field="PowerFactorAVG",
+                        source_unit_code=u_pf,
+                        mapping_status="verified",
+                    ),
+                    MeterParameterMapping(
+                        meter_parameter_id=mp_m2_ap.id,
+                        source_id=src_a,
+                        priority=1,
+                        source_measurement="ENERGY_DATA/PG",
+                        source_field="ActivePowerAVG",
+                        source_unit_code=u_kw,
+                        mapping_status="verified",
+                    ),
+                ]
+            )
+            db.commit()
+
+        yield {
+            "engine": pg_engine,
+            "plant_id": plant_id,
+            "src_a": src_a,
+            "src_b": src_b,
+            "m1_id": m1_id,
+            "m2_id": m2_id,
+            "mp_m1_ap_id": mp_ids[0],
+            "mp_m1_pf_id": mp_ids[1],
+            "mp_m2_ap_id": mp_ids[2],
+            "mp_ids": mp_ids,
+        }
     finally:
-        pg_engine.dispose()
+        try:
+            with pg_engine.begin() as conn:
+                if mp_ids:
+                    conn.execute(
+                        text(
+                            "DELETE FROM cumulative_register_intervals WHERE meter_parameter_id = ANY(:mp_ids)"
+                        ),
+                        {"mp_ids": mp_ids},
+                    )
+                conn.execute(
+                    text("DELETE FROM quarantined_telemetry_records WHERE source_id = ANY(:sids)"),
+                    {"sids": [src_a, src_b]},
+                )
+                if mp_ids:
+                    conn.execute(
+                        text(
+                            "DELETE FROM normalized_telemetry_samples WHERE meter_parameter_id = ANY(:mp_ids)"
+                        ),
+                        {"mp_ids": mp_ids},
+                    )
+                conn.execute(
+                    text(
+                        "UPDATE telemetry_source_observations SET superseded_by_observation_id = NULL "
+                        "WHERE source_id = ANY(:sids)"
+                    ),
+                    {"sids": [src_a, src_b]},
+                )
+                conn.execute(
+                    text("DELETE FROM telemetry_source_observations WHERE source_id = ANY(:sids)"),
+                    {"sids": [src_a, src_b]},
+                )
+                conn.execute(
+                    text("DELETE FROM telemetry_ingestion_jobs WHERE source_id = ANY(:sids)"),
+                    {"sids": [src_a, src_b]},
+                )
+                if mp_ids:
+                    conn.execute(
+                        text(
+                            "DELETE FROM meter_parameter_mappings WHERE meter_parameter_id = ANY(:mp_ids)"
+                        ),
+                        {"mp_ids": mp_ids},
+                    )
+                    conn.execute(
+                        text("DELETE FROM meter_parameters WHERE id = ANY(:mp_ids)"),
+                        {"mp_ids": mp_ids},
+                    )
+                conn.execute(
+                    text("DELETE FROM meters WHERE meter_id = ANY(:mids)"),
+                    {"mids": [m1_id, m2_id]},
+                )
+                conn.execute(
+                    text("DELETE FROM telemetry_sources WHERE source_id = ANY(:sids)"),
+                    {"sids": [src_a, src_b]},
+                )
+                conn.execute(
+                    text("DELETE FROM plants WHERE plant_id = :pid"),
+                    {"pid": plant_id},
+                )
+                conn.execute(
+                    text("DELETE FROM measurement_parameters WHERE parameter_code = ANY(:pcodes)"),
+                    {"pcodes": [p_ap, p_pf]},
+                )
+                conn.execute(
+                    text("DELETE FROM engineering_units WHERE unit_code = ANY(:ucodes)"),
+                    {"ucodes": [u_kw, u_pf]},
+                )
+        finally:
+            pg_engine.dispose()
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_POSTGRES_URL"), reason=_PG_REASON)
+def test_postgresql_for_update_locking_sql_when_configured() -> None:
+    """Verify real PostgreSQL `SELECT ... FOR UPDATE` SQL emission, sorted order, and lock blocking."""
+    with _isolated_pg_fixture() as fx:
+        pg_engine: Engine = fx["engine"]  # type: ignore[assignment]
+        mp1_id: int = fx["mp_m1_ap_id"]  # type: ignore[int]
+        mp2_id: int = fx["mp_m1_pf_id"]  # type: ignore[int]
+        mp3_id: int = fx["mp_m2_ap_id"]  # type: ignore[int]
+
+        captured_sql: list[str] = []
+
+        @event.listens_for(pg_engine, "before_cursor_execute")
+        def _record_sql(_conn, _cursor, statement, _params, _ctx, _many):
+            if "FROM meter_parameters" in statement and "FOR UPDATE" in statement:
+                captured_sql.append(statement)
+
+        # Session 1 holds FOR UPDATE lock in ascending ID order; Session 2 NOWAIT must block/fail (55P03).
+        with Session(bind=pg_engine) as db1, Session(bind=pg_engine) as db2:
+            locked = lock_meter_parameters_for_update(db1, [mp3_id, mp1_id, mp2_id, mp1_id])
+            assert list(locked.keys()) == sorted([mp1_id, mp2_id, mp3_id])
+            assert any("ORDER BY meter_parameters.id ASC FOR UPDATE" in s for s in captured_sql)
+
+            with pytest.raises(OperationalError) as exc_info:
+                db2.execute(
+                    select(MeterParameter)
+                    .where(MeterParameter.id == mp1_id)
+                    .with_for_update(nowait=True)
+                ).all()
+            db2.rollback()
+            from app.services.telemetry_persistence import _extract_pg_sqlstate
+
+            assert _extract_pg_sqlstate(exc_info.value) == "55P03"
+            db1.rollback()
+
+            # After Session 1 releases lock, Session 2 immediately acquires the lock.
+            reacquired = lock_meter_parameters_for_update(db2, [mp1_id])
+            assert list(reacquired.keys()) == [mp1_id]
+            db2.rollback()
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_POSTGRES_URL"), reason=_PG_REASON)
+def test_postgresql_concurrent_same_and_different_meter_parameters() -> None:
+    """Verify multi-threaded PostgreSQL persistence on same MP (duplicate/distinct) and separate MPs."""
+    with _isolated_pg_fixture() as fx:
+        pg_engine: Engine = fx["engine"]  # type: ignore[assignment]
+        plant_id: str = fx["plant_id"]  # type: ignore[str]
+        src_a: str = fx["src_a"]  # type: ignore[str]
+        mp1_id: int = fx["mp_m1_ap_id"]  # type: ignore[int]
+        mp3_id: int = fx["mp_m2_ap_id"]  # type: ignore[int]
+
+        ts_shared = datetime(2026, 12, 21, 8, 0, 0, tzinfo=timezone.utc)
+        ts_worker1 = datetime(2026, 12, 21, 9, 0, 0, tzinfo=timezone.utc)
+        ts_worker2 = datetime(2026, 12, 21, 10, 0, 0, tzinfo=timezone.utc)
+
+        # 1) Concurrent submissions on the SAME meter_parameter_id with an identical shared observation.
+        barrier_same = threading.Barrier(2)
+        results_same: list[object] = []
+        errors_same: list[BaseException] = []
+
+        def _worker_same(unique_ts: datetime, unique_val: str) -> None:
+            try:
+                with Session(bind=pg_engine, expire_on_commit=False) as db:
+                    recs = [
+                        ProviderRawTelemetryRecord(
+                            meter_parameter_id=mp1_id,
+                            source_id=src_a,
+                            timestamp=ts_shared,
+                            raw_value="-0.0329",
+                            source_measurement="ENERGY_DATA/PG",
+                            source_field="ActivePowerAVG",
+                            external_record_id="shared-pt",
+                        ),
+                        ProviderRawTelemetryRecord(
+                            meter_parameter_id=mp1_id,
+                            source_id=src_a,
+                            timestamp=unique_ts,
+                            raw_value=unique_val,
+                            source_measurement="ENERGY_DATA/PG",
+                            source_field="ActivePowerAVG",
+                            external_record_id=f"uniq-{unique_val}",
+                        ),
+                    ]
+                    processed = process_raw_telemetry_batch(db, recs)
+                    barrier_same.wait(timeout=10)
+                    res = persist_telemetry_batch(
+                        db,
+                        metadata=TelemetryJobMetadata(source_id=src_a, plant_id=plant_id),
+                        processing_result=processed,
+                        raw_records=recs,
+                    )
+                    results_same.append(res)
+            except BaseException as exc:  # pragma: no cover - surfaced below
+                errors_same.append(exc)
+
+        t1 = threading.Thread(target=_worker_same, args=(ts_worker1, "11.1"))
+        t2 = threading.Thread(target=_worker_same, args=(ts_worker2, "22.2"))
+        t1.start()
+        t2.start()
+        t1.join(timeout=15)
+        t2.join(timeout=15)
+
+        assert not errors_same, f"Concurrent same-MP errors: {errors_same}"
+        assert len(results_same) == 2
+
+        with Session(bind=pg_engine) as verify_db:
+            samples = verify_db.execute(
+                select(NormalizedSampleModel).where(
+                    NormalizedSampleModel.meter_parameter_id == mp1_id
+                )
+            ).scalars().all()
+            assert len(samples) == 3  # ts_shared, ts_worker1, ts_worker2
+            shared_obs = verify_db.execute(
+                select(TelemetrySourceObservation).where(
+                    TelemetrySourceObservation.meter_parameter_id == mp1_id,
+                    TelemetrySourceObservation.timestamp_utc == ts_shared,
+                )
+            ).scalar_one()
+            # One worker inserted, the second locked behind FOR UPDATE and deduplicated cleanly.
+            assert shared_obs.occurrence_count == 2
+            assert shared_obs.raw_value == Decimal("-0.0329")
+
+        # 2) Concurrent submissions on DIFFERENT meter_parameter_ids execute cleanly in parallel.
+        barrier_diff = threading.Barrier(2)
+        results_diff: list[object] = []
+        errors_diff: list[BaseException] = []
+
+        def _worker_diff(target_mp_id: int, val: str) -> None:
+            try:
+                with Session(bind=pg_engine, expire_on_commit=False) as db:
+                    recs = [
+                        ProviderRawTelemetryRecord(
+                            meter_parameter_id=target_mp_id,
+                            source_id=src_a,
+                            timestamp=datetime(2026, 12, 21, 11, 0, 0, tzinfo=timezone.utc),
+                            raw_value=val,
+                            source_measurement="ENERGY_DATA/PG",
+                            source_field="ActivePowerAVG",
+                        )
+                    ]
+                    processed = process_raw_telemetry_batch(db, recs)
+                    barrier_diff.wait(timeout=10)
+                    res = persist_telemetry_batch(
+                        db,
+                        metadata=TelemetryJobMetadata(source_id=src_a, plant_id=plant_id),
+                        processing_result=processed,
+                        raw_records=recs,
+                    )
+                    results_diff.append(res)
+            except BaseException as exc:  # pragma: no cover - surfaced below
+                errors_diff.append(exc)
+
+        td1 = threading.Thread(target=_worker_diff, args=(mp1_id, "40.5"))
+        td2 = threading.Thread(target=_worker_diff, args=(mp3_id, "50.5"))
+        td1.start()
+        td2.start()
+        td1.join(timeout=15)
+        td2.join(timeout=15)
+
+        assert not errors_diff, f"Concurrent diff-MP errors: {errors_diff}"
+        assert len(results_diff) == 2
+        assert all(r.status == "completed" for r in results_diff)  # type: ignore[attr-defined]
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_POSTGRES_URL"), reason=_PG_REASON)
+def test_postgresql_supersession_conflicts_rollback_and_retry() -> None:
+    """Verify PG supersession, equal-priority conflict, complete rollback, and 40P01/40001 retries."""
+    from app.services import telemetry_persistence as tp_mod
+
+    with _isolated_pg_fixture() as fx:
+        pg_engine: Engine = fx["engine"]  # type: ignore[assignment]
+        plant_id: str = fx["plant_id"]  # type: ignore[str]
+        src_a: str = fx["src_a"]  # type: ignore[str]
+        src_b: str = fx["src_b"]  # type: ignore[str]
+        mp1_id: int = fx["mp_m1_ap_id"]  # type: ignore[int]
+
+        with Session(bind=pg_engine, expire_on_commit=False) as db:
+            # 1) Priority 2 supersedes upward when Priority 1 arrives on PostgreSQL.
+            ts_sup = datetime(2026, 12, 21, 12, 0, 0, tzinfo=timezone.utc)
+            r_p2 = [
+                ProviderRawTelemetryRecord(
+                    meter_parameter_id=mp1_id,
+                    source_id=src_b,
+                    timestamp=ts_sup,
+                    raw_value="20.0",
+                    source_measurement="ENERGY_DATA/PG",
+                    source_field="ActivePowerAVG",
+                )
+            ]
+            persist_telemetry_batch(
+                db,
+                metadata=TelemetryJobMetadata(source_id=src_b, plant_id=plant_id),
+                processing_result=process_raw_telemetry_batch(db, r_p2),
+                raw_records=r_p2,
+            )
+            r_p1 = [
+                ProviderRawTelemetryRecord(
+                    meter_parameter_id=mp1_id,
+                    source_id=src_a,
+                    timestamp=ts_sup,
+                    raw_value="21.5",
+                    source_measurement="ENERGY_DATA/PG",
+                    source_field="ActivePowerAVG",
+                )
+            ]
+            res_sup = persist_telemetry_batch(
+                db,
+                metadata=TelemetryJobMetadata(source_id=src_a, plant_id=plant_id),
+                processing_result=process_raw_telemetry_batch(db, r_p1),
+                raw_records=r_p1,
+            )
+            assert res_sup.counts.superseded_count == 1
+            canon_sup = db.execute(
+                select(NormalizedSampleModel).where(
+                    NormalizedSampleModel.meter_parameter_id == mp1_id,
+                    NormalizedSampleModel.timestamp_utc == ts_sup,
+                )
+            ).scalar_one()
+            assert canon_sup.normalized_value == Decimal("21.5")
+            assert canon_sup.source_id == src_a
+
+            # 2) Equal-priority conflicting observation marks canonical conflicted & KPI-ineligible.
+            ts_conf = datetime(2026, 12, 21, 13, 0, 0, tzinfo=timezone.utc)
+            c1 = [
+                ProviderRawTelemetryRecord(
+                    meter_parameter_id=mp1_id,
+                    source_id=src_a,
+                    timestamp=ts_conf,
+                    raw_value="60.0",
+                    source_measurement="ENERGY_DATA/PG",
+                    source_field="ActivePowerAVG",
+                    external_record_id="pg-c1",
+                )
+            ]
+            persist_telemetry_batch(
+                db,
+                metadata=TelemetryJobMetadata(source_id=src_a, plant_id=plant_id),
+                processing_result=process_raw_telemetry_batch(db, c1),
+                raw_records=c1,
+            )
+            c2 = [
+                ProviderRawTelemetryRecord(
+                    meter_parameter_id=mp1_id,
+                    source_id=src_a,
+                    timestamp=ts_conf,
+                    raw_value="75.0",
+                    source_measurement="ENERGY_DATA/PG",
+                    source_field="ActivePowerAVG",
+                    external_record_id="pg-c2",
+                )
+            ]
+            res_conf = persist_telemetry_batch(
+                db,
+                metadata=TelemetryJobMetadata(source_id=src_a, plant_id=plant_id),
+                processing_result=process_raw_telemetry_batch(db, c2),
+                raw_records=c2,
+            )
+            assert res_conf.status == "completed_with_errors"
+            assert res_conf.counts.conflict_count == 1
+            canon_conf = db.execute(
+                select(NormalizedSampleModel).where(
+                    NormalizedSampleModel.meter_parameter_id == mp1_id,
+                    NormalizedSampleModel.timestamp_utc == ts_conf,
+                )
+            ).scalar_one()
+            assert canon_conf.is_conflicted is True
+            assert canon_conf.is_usable_for_official_kpi is False
+
+            # 3) Mid-batch failure triggers full PostgreSQL rollback and marks job failed.
+            ts_fail = datetime(2026, 12, 21, 14, 0, 0, tzinfo=timezone.utc)
+            r_fail = [
+                ProviderRawTelemetryRecord(
+                    meter_parameter_id=mp1_id,
+                    source_id=src_a,
+                    timestamp=ts_fail,
+                    raw_value="88.0",
+                    source_measurement="ENERGY_DATA/PG",
+                    source_field="ActivePowerAVG",
+                )
+            ]
+            p_fail = process_raw_telemetry_batch(db, r_fail)
+            real_finalize = tp_mod.finalize_ingestion_job
+
+            def _raise_mid_tx(*args, **kwargs):
+                raise RuntimeError("pg rollback test")
+
+            with patch.object(tp_mod, "finalize_ingestion_job", side_effect=_raise_mid_tx):
+                with pytest.raises(RuntimeError, match="pg rollback test"):
+                    persist_telemetry_batch(
+                        db,
+                        metadata=TelemetryJobMetadata(source_id=src_a, plant_id=plant_id),
+                        processing_result=p_fail,
+                        raw_records=r_fail,
+                    )
+
+            assert (
+                db.execute(
+                    select(NormalizedSampleModel).where(
+                        NormalizedSampleModel.meter_parameter_id == mp1_id,
+                        NormalizedSampleModel.timestamp_utc == ts_fail,
+                    )
+                ).scalar_one_or_none()
+                is None
+            )
+            failed_jobs = db.execute(
+                select(TelemetryIngestionJob).where(
+                    TelemetryIngestionJob.source_id == src_a,
+                    TelemetryIngestionJob.status == "failed",
+                )
+            ).scalars().all()
+            assert len(failed_jobs) == 1
+
+            # 4) Genuine PostgreSQL ERRCODE 40P01 & 40001 raised from PostgreSQL backend trigger retry & recovery.
+            for errcode in ("40P01", "40001"):
+                ts_retry = datetime(
+                    2026, 12, 21, 15 if errcode == "40P01" else 16, 0, 0, tzinfo=timezone.utc
+                )
+                r_retry = [
+                    ProviderRawTelemetryRecord(
+                        meter_parameter_id=mp1_id,
+                        source_id=src_a,
+                        timestamp=ts_retry,
+                        raw_value="99.0",
+                        source_measurement="ENERGY_DATA/PG",
+                        source_field="ActivePowerAVG",
+                    )
+                ]
+                p_retry = process_raw_telemetry_batch(db, r_retry)
+                attempt_counter = 0
+
+                def _pg_transient(db_arg, **kwargs):
+                    nonlocal attempt_counter
+                    if attempt_counter == 0:
+                        attempt_counter += 1
+                        db_arg.execute(
+                            text(
+                                f"DO $$ BEGIN RAISE EXCEPTION 'pg test {errcode}' "
+                                f"USING ERRCODE = '{errcode}'; END $$;"
+                            )
+                        )
+                    return real_finalize(db_arg, **kwargs)
+
+                with patch.object(tp_mod, "finalize_ingestion_job", side_effect=_pg_transient):
+                    res_retry = persist_telemetry_batch(
+                        db,
+                        metadata=TelemetryJobMetadata(source_id=src_a, plant_id=plant_id),
+                        processing_result=p_retry,
+                        raw_records=r_retry,
+                        max_retries=2,
+                        backoff_base_seconds=0.0,
+                    )
+                assert res_retry.status == "completed"
+                assert res_retry.retry_attempts == 1
+                assert (
+                    db.execute(
+                        select(NormalizedSampleModel).where(
+                            NormalizedSampleModel.meter_parameter_id == mp1_id,
+                            NormalizedSampleModel.timestamp_utc == ts_retry,
+                        )
+                    )
+                    .scalar_one()
+                    .normalized_value
+                    == Decimal("99.0")
+                )
