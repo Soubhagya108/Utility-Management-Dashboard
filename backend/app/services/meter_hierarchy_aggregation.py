@@ -818,7 +818,13 @@ def load_plant_meters_for_aggregation(
     """Load all registered meters in one plant in a single bounded query."""
     stmt = (
         select(Meter)
-        .options(selectinload(Meter.parameters).joinedload(MeterParameter.parameter).joinedload(MeasurementParameter.default_unit))
+        .options(
+            selectinload(Meter.parameters)
+            .joinedload(MeterParameter.parameter)
+            .joinedload(MeasurementParameter.default_unit),
+            selectinload(Meter.parameters).joinedload(MeterParameter.target_unit),
+            selectinload(Meter.parameters).selectinload(MeterParameter.mappings),
+        )
         .where(Meter.plant_id == plant_id)
         .order_by(Meter.meter_id.asc())
     )

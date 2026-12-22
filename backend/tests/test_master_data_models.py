@@ -235,6 +235,31 @@ def test_seed_reference_catalogs_is_idempotent_and_supports_dry_run() -> None:
         engine.dispose()
 
 
+def test_seed_catalogs_cover_electricity_pilot_units_and_bounds() -> None:
+    units_by_code = {item["unit_code"]: item for item in STANDARD_UNITS}
+    params_by_code = {item["parameter_code"]: item for item in STANDARD_PARAMETERS}
+
+    assert {"kWh", "kW", "kVAr", "kVA", "ratio", "Hz", "unitless"}.issubset(units_by_code)
+    assert units_by_code["kVAr"]["quantity_type"] == "reactive_power"
+    assert units_by_code["unitless"]["quantity_type"] == "dimensionless"
+
+    assert params_by_code["energy_consumption"]["default_unit_code"] == "kWh"
+    assert params_by_code["energy_consumption"]["min_valid_value"] is None
+    assert params_by_code["active_power"]["default_unit_code"] == "kW"
+    assert params_by_code["active_power"]["min_valid_value"] is None
+    assert params_by_code["reactive_power"]["default_unit_code"] == "kVAr"
+    assert params_by_code["reactive_power"]["min_valid_value"] is None
+    assert params_by_code["apparent_power"]["default_unit_code"] == "kVA"
+    assert params_by_code["apparent_power"]["min_valid_value"] is None
+    assert params_by_code["power_factor"]["default_unit_code"] == "ratio"
+    assert params_by_code["power_factor"]["min_valid_value"] == Decimal("-1")
+    assert params_by_code["power_factor"]["max_valid_value"] == Decimal("1")
+    assert params_by_code["frequency"]["default_unit_code"] == "Hz"
+    assert params_by_code["frequency"]["min_valid_value"] == Decimal("0")
+    assert params_by_code["mdi"]["default_unit_code"] == "unitless"
+    assert params_by_code["mdi"]["min_valid_value"] is None
+
+
 def test_postgresql_master_data_schema_and_constraints_when_configured() -> None:
     configured = Settings().database_url
     if configured is None:

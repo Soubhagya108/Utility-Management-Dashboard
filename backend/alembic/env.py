@@ -16,6 +16,13 @@ from app.models.meter import (  # noqa: F401
     MeterParameterMapping,
 )
 from app.models.plant import Plant  # noqa: F401
+from app.models.telemetry_persistence import (  # noqa: F401
+    CumulativeRegisterInterval,
+    NormalizedTelemetrySample,
+    QuarantinedTelemetryRecord,
+    TelemetryIngestionJob,
+    TelemetrySourceObservation,
+)
 from app.models.telemetry_source import TelemetrySource  # noqa: F401
 
 

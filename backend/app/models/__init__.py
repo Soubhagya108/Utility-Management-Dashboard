@@ -11,10 +11,18 @@ from app.models.meter import (
     MeterParameterMapping,
 )
 from app.models.plant import Plant
+from app.models.telemetry_persistence import (
+    CumulativeRegisterInterval,
+    NormalizedTelemetrySample,
+    QuarantinedTelemetryRecord,
+    TelemetryIngestionJob,
+    TelemetrySourceObservation,
+)
 from app.models.telemetry_source import TelemetrySource
 
 __all__ = [
     "Area",
+    "CumulativeRegisterInterval",
     "ElectricityMeasurement",
     "ElectricityReading",
     "EngineeringUnit",
@@ -24,6 +32,10 @@ __all__ = [
     "MeterEquipmentLink",
     "MeterParameter",
     "MeterParameterMapping",
+    "NormalizedTelemetrySample",
     "Plant",
+    "QuarantinedTelemetryRecord",
+    "TelemetryIngestionJob",
     "TelemetrySource",
+    "TelemetrySourceObservation",
 ]

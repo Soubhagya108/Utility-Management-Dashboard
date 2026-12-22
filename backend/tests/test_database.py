@@ -535,3 +535,114 @@ def test_meter_registry_migration_offline_sql_and_sqlite_roundtrip(
             )
     finally:
         engine.dispose()
+
+
+def test_telemetry_persistence_migration_offline_sql_and_sqlite_roundtrip(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import redirect_stdout
+    from pydantic import SecretStr
+    from sqlalchemy.engine import make_url
+
+    db_file = tmp_path / "migration_0006_test.db"
+    backend_dir = Path(__file__).resolve().parents[1]
+    alembic_ini = backend_dir / "alembic.ini"
+
+    monkeypatch.setattr(
+        "app.database.session.settings.database_url",
+        SecretStr("postgresql+psycopg://user:pass@localhost:5432/dummy"),
+    )
+
+    upgrade_buf = StringIO()
+    cfg_up = Config(str(alembic_ini), stdout=upgrade_buf)
+    cfg_up.set_main_option("script_location", str(backend_dir / "alembic"))
+    with redirect_stdout(upgrade_buf):
+        command.upgrade(
+            cfg_up,
+            "0005_meter_registry:0006_telemetry_persistence",
+            sql=True,
+        )
+    upgrade_sql = upgrade_buf.getvalue()
+    for table_name in (
+        "telemetry_ingestion_jobs",
+        "telemetry_source_observations",
+        "normalized_telemetry_samples",
+        "cumulative_register_intervals",
+        "quarantined_telemetry_records",
+    ):
+        assert f"CREATE TABLE {table_name}" in upgrade_sql
+    assert "uq_tso_observation_fingerprint" in upgrade_sql
+    assert "uq_nts_meter_parameter_timestamp" in upgrade_sql
+    assert "uq_cri_meter_param_interval_end" in upgrade_sql
+    assert "uq_qtr_quarantine_fingerprint" in upgrade_sql
+
+    downgrade_buf = StringIO()
+    cfg_down = Config(str(alembic_ini), stdout=downgrade_buf)
+    cfg_down.set_main_option("script_location", str(backend_dir / "alembic"))
+    with redirect_stdout(downgrade_buf):
+        command.downgrade(
+            cfg_down,
+            "0006_telemetry_persistence:0005_meter_registry",
+            sql=True,
+        )
+    downgrade_sql = downgrade_buf.getvalue()
+    for table_name in (
+        "quarantined_telemetry_records",
+        "cumulative_register_intervals",
+        "normalized_telemetry_samples",
+        "telemetry_source_observations",
+        "telemetry_ingestion_jobs",
+    ):
+        assert f"DROP TABLE {table_name}" in downgrade_sql
+
+    monkeypatch.setattr(
+        "app.database.session.get_database_url",
+        lambda configuration=None: make_url(f"sqlite:///{db_file.as_posix()}"),
+    )
+
+    cfg_sqlite = Config(str(alembic_ini))
+    cfg_sqlite.set_main_option("script_location", str(backend_dir / "alembic"))
+    command.upgrade(cfg_sqlite, "0006_telemetry_persistence")
+
+    engine = create_engine(f"sqlite:///{db_file.as_posix()}")
+    try:
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            for table_name in (
+                "telemetry_ingestion_jobs",
+                "telemetry_source_observations",
+                "normalized_telemetry_samples",
+                "cumulative_register_intervals",
+                "quarantined_telemetry_records",
+            ):
+                assert inspector.has_table(table_name)
+
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO plants (plant_id, plant_name) VALUES ('P-TEST', 'Test Plant')"
+                )
+            )
+
+        command.downgrade(cfg_sqlite, "0005_meter_registry")
+
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            for table_name in (
+                "telemetry_ingestion_jobs",
+                "telemetry_source_observations",
+                "normalized_telemetry_samples",
+                "cumulative_register_intervals",
+                "quarantined_telemetry_records",
+            ):
+                assert not inspector.has_table(table_name)
+            assert inspector.has_table("meters")
+            assert (
+                connection.execute(
+                    text("SELECT plant_name FROM plants WHERE plant_id = 'P-TEST'")
+                ).scalar_one()
+                == "Test Plant"
+            )
+    finally:
+        engine.dispose()

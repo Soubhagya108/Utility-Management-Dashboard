@@ -17,6 +17,14 @@ class Settings(BaseSettings):
     )
     database_url: SecretStr | None = None
 
+    # Conservative synchronous HTTP API evaluation bounds (<= orchestrator service caps)
+    telemetry_api_max_span_days: int = Field(default=31, ge=1, le=366)
+    telemetry_api_max_raw_records: int = Field(default=2000, ge=1, le=10000)
+    telemetry_api_max_meter_ids: int = Field(default=100, ge=1, le=500)
+    telemetry_api_max_parameter_ids: int = Field(default=200, ge=1, le=1000)
+    telemetry_api_max_aggregation_windows: int = Field(default=200, ge=1, le=1000)
+    telemetry_api_max_instant_timestamps: int = Field(default=200, ge=1, le=1000)
+
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",
         env_file_encoding="utf-8",
