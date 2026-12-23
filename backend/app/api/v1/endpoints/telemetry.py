@@ -7,10 +7,10 @@ until authentication and authorization are enforced.
 """
 
 from collections.abc import Sequence
-from datetime import timedelta
-from typing import Protocol
+from datetime import datetime, timedelta
+from typing import Annotated, Protocol
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, settings
@@ -21,15 +21,28 @@ from app.schemas.telemetry_orchestration import (
     TelemetryEvaluationApiResponse,
     TelemetryEvaluationProvenance,
 )
+from app.schemas.telemetry_query import (
+    MultiMeterTelemetrySeriesResult,
+    TelemetrySamplePoint,
+    TelemetryTimeSeriesResult,
+)
 from app.services.master_data_common import (
     MasterDataServiceError,
     MasterDataValidationError,
     http_exception_for_service_error,
+    require_nonempty_path_id,
 )
 from app.services.telemetry_ingestion_pipeline import TelemetrySourceAdapter
 from app.services.telemetry_orchestrator import (
     fetch_and_orchestrate_telemetry,
     orchestrate_telemetry_batch,
+)
+from app.services.telemetry_queries import (
+    DEFAULT_TELEMETRY_QUERY_LIMIT,
+    MAX_TELEMETRY_QUERY_LIMIT,
+    get_latest_telemetry_reading,
+    get_multi_meter_telemetry_series,
+    get_telemetry_time_series,
 )
 
 
@@ -186,3 +199,195 @@ def evaluate_telemetry_endpoint(
         provenance=provenance,
         result=result,
     )
+
+
+@router.get(
+    "/plants/{plant_id}/meters/{meter_id}/parameters/{parameter_code}/latest",
+    response_model=TelemetrySamplePoint,
+    summary="Get latest canonical telemetry reading",
+    description=(
+        "Return the latest official-KPI-eligible canonical normalized telemetry "
+        "reading from PostgreSQL for a registered plant, meter, and parameter. "
+        "Negative values are preserved without transformation; missing data "
+        "returns HTTP 404 rather than substituting zero."
+    ),
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "Plant, meter, meter parameter, or eligible latest reading not found."
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": "Invalid identifier or meter-plant mismatch."
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "Database unavailable."
+        },
+    },
+)
+def read_latest_telemetry_reading(
+    plant_id: Annotated[str, Path(min_length=1, description="Registered plant identifier.")],
+    meter_id: Annotated[str, Path(min_length=1, description="Registered meter identifier.")],
+    parameter_code: Annotated[
+        str,
+        Path(min_length=1, description="Canonical measurement parameter code."),
+    ],
+    db: Session = Depends(get_db),
+) -> TelemetrySamplePoint:
+    try:
+        clean_plant_id = require_nonempty_path_id(plant_id, "plant_id")
+        clean_meter_id = require_nonempty_path_id(meter_id, "meter_id")
+        clean_parameter_code = require_nonempty_path_id(parameter_code, "parameter_code")
+        sample = get_latest_telemetry_reading(
+            db,
+            plant_id=clean_plant_id,
+            meter_id=clean_meter_id,
+            parameter_code=clean_parameter_code,
+        )
+    except MasterDataServiceError as exc:
+        raise http_exception_for_service_error(exc) from exc
+
+    if sample is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                f"No eligible telemetry reading found for plant '{clean_plant_id}', "
+                f"meter '{clean_meter_id}', parameter '{clean_parameter_code}'."
+            ),
+        )
+    return sample
+
+
+@router.get(
+    "/plants/{plant_id}/meters/{meter_id}/parameters/{parameter_code}/series",
+    response_model=TelemetryTimeSeriesResult,
+    summary="Get historical canonical telemetry time series",
+    description=(
+        "Return chronologically ordered official-KPI-eligible canonical normalized "
+        "telemetry readings from PostgreSQL for one meter and parameter over the "
+        "half-open UTC interval [start_time_utc, end_time_utc)."
+    ),
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "Plant, meter, or meter parameter not found."
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": "Invalid identifier, timestamp bounds, limit, or meter-plant mismatch."
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "Database unavailable."
+        },
+    },
+)
+def read_telemetry_time_series(
+    plant_id: Annotated[str, Path(min_length=1, description="Registered plant identifier.")],
+    meter_id: Annotated[str, Path(min_length=1, description="Registered meter identifier.")],
+    parameter_code: Annotated[
+        str,
+        Path(min_length=1, description="Canonical measurement parameter code."),
+    ],
+    start_time_utc: Annotated[
+        datetime,
+        Query(description="Inclusive UTC start timestamp (timezone-aware ISO-8601)."),
+    ],
+    end_time_utc: Annotated[
+        datetime,
+        Query(description="Exclusive UTC end timestamp (timezone-aware ISO-8601)."),
+    ],
+    limit: Annotated[
+        int,
+        Query(
+            ge=1,
+            le=MAX_TELEMETRY_QUERY_LIMIT,
+            description=(
+                f"Maximum number of samples to return (1-{MAX_TELEMETRY_QUERY_LIMIT})."
+            ),
+        ),
+    ] = DEFAULT_TELEMETRY_QUERY_LIMIT,
+    db: Session = Depends(get_db),
+) -> TelemetryTimeSeriesResult:
+    try:
+        clean_plant_id = require_nonempty_path_id(plant_id, "plant_id")
+        clean_meter_id = require_nonempty_path_id(meter_id, "meter_id")
+        clean_parameter_code = require_nonempty_path_id(parameter_code, "parameter_code")
+        return get_telemetry_time_series(
+            db,
+            plant_id=clean_plant_id,
+            meter_id=clean_meter_id,
+            parameter_code=clean_parameter_code,
+            start_time_utc=start_time_utc,
+            end_time_utc=end_time_utc,
+            limit=limit,
+        )
+    except MasterDataServiceError as exc:
+        raise http_exception_for_service_error(exc) from exc
+
+
+@router.get(
+    "/plants/{plant_id}/parameters/{parameter_code}/series",
+    response_model=MultiMeterTelemetrySeriesResult,
+    summary="Get multi-meter canonical telemetry time series",
+    description=(
+        "Return chronologically ordered official-KPI-eligible canonical normalized "
+        "telemetry readings from PostgreSQL grouped per meter for a plant and "
+        "parameter over [start_time_utc, end_time_utc)."
+    ),
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "Plant, measurement parameter, or requested meter not found."
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": "Invalid identifier, timestamp bounds, meter_ids, or limit."
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "Database unavailable."
+        },
+    },
+)
+def read_multi_meter_telemetry_series(
+    plant_id: Annotated[str, Path(min_length=1, description="Registered plant identifier.")],
+    parameter_code: Annotated[
+        str,
+        Path(min_length=1, description="Canonical measurement parameter code."),
+    ],
+    start_time_utc: Annotated[
+        datetime,
+        Query(description="Inclusive UTC start timestamp (timezone-aware ISO-8601)."),
+    ],
+    end_time_utc: Annotated[
+        datetime,
+        Query(description="Exclusive UTC end timestamp (timezone-aware ISO-8601)."),
+    ],
+    meter_ids: Annotated[
+        list[str] | None,
+        Query(
+            description=(
+                "Optional repeated meter_id filters (e.g. ?meter_ids=2&meter_ids=4). "
+                "Omit to query all active meters in the plant configured for the parameter."
+            )
+        ),
+    ] = None,
+    limit: Annotated[
+        int,
+        Query(
+            ge=1,
+            le=MAX_TELEMETRY_QUERY_LIMIT,
+            description=(
+                f"Maximum total samples across selected meters (1-{MAX_TELEMETRY_QUERY_LIMIT})."
+            ),
+        ),
+    ] = DEFAULT_TELEMETRY_QUERY_LIMIT,
+    db: Session = Depends(get_db),
+) -> MultiMeterTelemetrySeriesResult:
+    try:
+        clean_plant_id = require_nonempty_path_id(plant_id, "plant_id")
+        clean_parameter_code = require_nonempty_path_id(parameter_code, "parameter_code")
+        return get_multi_meter_telemetry_series(
+            db,
+            plant_id=clean_plant_id,
+            parameter_code=clean_parameter_code,
+            start_time_utc=start_time_utc,
+            end_time_utc=end_time_utc,
+            meter_ids=meter_ids,
+            limit=limit,
+        )
+    except MasterDataServiceError as exc:
+        raise http_exception_for_service_error(exc) from exc
