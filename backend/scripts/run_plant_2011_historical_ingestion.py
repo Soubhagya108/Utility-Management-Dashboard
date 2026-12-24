@@ -160,19 +160,42 @@ APPROVED_PARAMETER_EXPECTED_COUNTS: dict[str, int] = {
     "power_factor": 94,
     "frequency": 94,
 }
+CURRENT_FIELD_TO_PARAMETER: dict[str, str] = {
+    "CurrentAVG": "current",
+}
 EXPECTED_PILOT_OBSERVATION_COUNT = 470
 EXPECTED_WAVE1_OBSERVATION_COUNT = 3320
+EXPECTED_WAVE1_CURRENT_OBSERVATION_COUNT = 664
 
-IngestionScope = Literal["pilot", "wave1"]
+IngestionScope = Literal["pilot", "wave1", "wave1_current"]
+
+_SCOPE_EXPECTED_COUNTS: dict[str, int] = {
+    "pilot": EXPECTED_PILOT_OBSERVATION_COUNT,
+    "wave1": EXPECTED_WAVE1_OBSERVATION_COUNT,
+    "wave1_current": EXPECTED_WAVE1_CURRENT_OBSERVATION_COUNT,
+}
 
 
 def resolve_scope_meters(scope: IngestionScope) -> dict[str, str]:
     """Return the approved `(meter_id -> meter_name)` dictionary for a controlled scope."""
     if scope == "pilot":
         return dict(APPROVED_METER_NAMES)
-    if scope == "wave1":
+    if scope in ("wave1", "wave1_current"):
         return dict(WAVE1_METER_NAMES)
-    raise RunnerPreflightError(f"Unsupported scope '{scope}'. Expected 'pilot' or 'wave1'.")
+    raise RunnerPreflightError(
+        f"Unsupported scope '{scope}'. Expected 'pilot', 'wave1', or 'wave1_current'."
+    )
+
+
+def resolve_scope_fields(scope: IngestionScope) -> dict[str, str]:
+    """Return the approved `(source_field -> parameter_code)` mapping for a controlled scope."""
+    if scope in ("pilot", "wave1"):
+        return dict(APPROVED_FIELD_TO_PARAMETER)
+    if scope == "wave1_current":
+        return dict(CURRENT_FIELD_TO_PARAMETER)
+    raise RunnerPreflightError(
+        f"Unsupported scope '{scope}'. Expected 'pilot', 'wave1', or 'wave1_current'."
+    )
 
 _PERSISTENCE_TABLES: tuple[str, ...] = (
     "telemetry_ingestion_jobs",
@@ -377,6 +400,7 @@ def verify_database_preflight(
     require_postgres: bool = True,
     scope: IngestionScope = "pilot",
     approved_meter_names: Mapping[str, str] | None = None,
+    approved_field_to_parameter: Mapping[str, str] | None = None,
 ) -> DatabasePreflightVerification:
     """Verify database identity, revision, master data, and baseline table state."""
     target_meters = (
@@ -384,7 +408,12 @@ def verify_database_preflight(
         if approved_meter_names is not None
         else resolve_scope_meters(scope)
     )
-    expected_pair_count = len(target_meters) * len(APPROVED_FIELD_TO_PARAMETER)
+    target_fields = (
+        dict(approved_field_to_parameter)
+        if approved_field_to_parameter is not None
+        else resolve_scope_fields(scope)
+    )
+    expected_pair_count = len(target_meters) * len(target_fields)
     bind = db.get_bind()
     dialect_name = bind.dialect.name
     if require_postgres and dialect_name != "postgresql":
@@ -484,10 +513,11 @@ def verify_database_preflight(
         .scalars()
         .all()
     )
+    approved_param_codes = set(target_fields.values())
     approved_mps = [
         mp
         for mp in mp_rows
-        if mp.parameter_code in APPROVED_PARAMETER_EXPECTED_COUNTS and mp.is_active
+        if mp.parameter_code in approved_param_codes and mp.is_active
     ]
     if len(approved_mps) != expected_pair_count:
         raise RunnerPreflightError(
@@ -531,22 +561,24 @@ def filter_pilot_series_lookup(
     full_lookup: CsvSeriesLookup,
     *,
     approved_meter_names: Mapping[str, str] = APPROVED_METER_NAMES,
+    approved_field_to_parameter: Mapping[str, str] = APPROVED_FIELD_TO_PARAMETER,
 ) -> tuple[CsvSeriesLookup, list[TelemetrySeriesTarget]]:
     """Restrict `CsvSeriesLookup` strictly to approved Plant 2011 meters and fields."""
     filtered_candidates: list[CsvSeriesMappingCandidate] = []
     targets: list[TelemetrySeriesTarget] = []
     seen_targets: set[tuple[int, str | None, str | None]] = set()
+    allowed_params = set(approved_field_to_parameter.values())
 
     for candidates in full_lookup.candidates_by_series.values():
         for cand in candidates:
             if cand.meter_id not in approved_meter_names:
                 continue
-            if cand.parameter_code not in APPROVED_PARAMETER_EXPECTED_COUNTS:
+            if cand.parameter_code not in allowed_params:
                 continue
             if (
                 cand.source_measurement != EXPECTED_MEASUREMENT
-                or cand.source_field not in APPROVED_FIELD_TO_PARAMETER
-                or APPROVED_FIELD_TO_PARAMETER[cand.source_field] != cand.parameter_code
+                or cand.source_field not in approved_field_to_parameter
+                or approved_field_to_parameter[cand.source_field] != cand.parameter_code
             ):
                 continue
             filtered_candidates.append(cand)
@@ -577,6 +609,7 @@ def _split_quarantined_for_pilot_policy(
     *,
     excluded_reasons_counter: Counter[str],
     approved_meter_names: Mapping[str, str] = APPROVED_METER_NAMES,
+    approved_field_to_parameter: Mapping[str, str] = APPROVED_FIELD_TO_PARAMETER,
 ) -> tuple[list[CsvQuarantinedRecord], int]:
     """Keep excluded out-of-scope rows out of DB while preserving genuine approved-series errors."""
     pilot_genuine: list[CsvQuarantinedRecord] = []
@@ -588,7 +621,7 @@ def _split_quarantined_for_pilot_policy(
             continue
         is_pilot_series = (
             q.csv_meter_id in approved_meter_names
-            and q.field in APPROVED_FIELD_TO_PARAMETER
+            and q.field in approved_field_to_parameter
         )
         if is_pilot_series and q.reason in _PILOT_GENUINE_QUARANTINE_REASONS:
             pilot_genuine.append(q)
@@ -636,7 +669,8 @@ def execute_pilot_ingestion(
         raise RunnerPreflightError("start_time_utc must precede end_time_utc.")
 
     approved_meters = resolve_scope_meters(scope)
-    expected_target_count = len(approved_meters) * len(APPROVED_FIELD_TO_PARAMETER)
+    approved_fields = resolve_scope_fields(scope)
+    expected_target_count = len(approved_meters) * len(approved_fields)
     effective_require_empty = (
         (mode == "persist" and not net_new_only)
         if require_empty_persistence_tables is None
@@ -670,6 +704,7 @@ def execute_pilot_ingestion(
         require_postgres=require_postgres,
         scope=scope,
         approved_meter_names=approved_meters,
+        approved_field_to_parameter=approved_fields,
     )
 
     full_lookup = build_csv_series_lookup_from_db(
@@ -681,6 +716,7 @@ def execute_pilot_ingestion(
     pilot_lookup, pilot_targets = filter_pilot_series_lookup(
         full_lookup,
         approved_meter_names=approved_meters,
+        approved_field_to_parameter=approved_fields,
     )
     if len(pilot_targets) != expected_target_count:
         raise RunnerPreflightError(
@@ -803,7 +839,7 @@ def execute_pilot_ingestion(
                 raise RunnerPreflightError(
                     f"Unexpected out-of-scope meter_parameter_id {rec.meter_parameter_id} in batch."
                 )
-            if rec.source_field not in APPROVED_FIELD_TO_PARAMETER:
+            if rec.source_field not in approved_fields:
                 raise RunnerPreflightError(
                     f"Unexpected out-of-scope source_field '{rec.source_field}' in batch."
                 )
@@ -813,6 +849,7 @@ def execute_pilot_ingestion(
             batch.quarantined_records,
             excluded_reasons_counter=excluded_reasons,
             approved_meter_names=approved_meters,
+            approved_field_to_parameter=approved_fields,
         )
         excluded_total += batch_excluded
         genuine_quarantined_total += len(pilot_genuine_q)
@@ -955,11 +992,7 @@ def execute_pilot_ingestion(
                 f"{APPROVED_PARAMETER_EXPECTED_COUNTS}, got {dict(sorted(per_param_counts.items()))}."
             )
 
-    expected_planning = (
-        EXPECTED_PILOT_OBSERVATION_COUNT
-        if scope == "pilot"
-        else EXPECTED_WAVE1_OBSERVATION_COUNT
-    )
+    expected_planning = _SCOPE_EXPECTED_COUNTS[scope]
     summary = PilotExecutionSummary(
         mode=mode,
         scope=scope,
@@ -1035,9 +1068,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--scope",
-        choices=("pilot", "wave1"),
+        choices=("pilot", "wave1", "wave1_current"),
         default="pilot",
-        help="Meter scope to ingest/validate: 4-meter 'pilot' or 31-meter 'wave1' (default: pilot).",
+        help=(
+            "Meter/parameter scope to ingest or validate: 4-meter 'pilot', "
+            "31-meter 'wave1', or 31-meter 'wave1_current' (default: pilot)."
+        ),
     )
     parser.add_argument(
         "--mode",

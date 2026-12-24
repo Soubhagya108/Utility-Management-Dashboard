@@ -1159,3 +1159,158 @@ def test_wave1_net_new_only_persists_2850_without_touching_470_pilot(
                 )
     finally:
         engine.dispose()
+
+
+def test_wave1_current_dry_run_and_net_new_persist_preserves_wave1(
+    tmp_path: Path,
+) -> None:
+    parser = build_arg_parser()
+    args = parser.parse_args(
+        ["--scope", "wave1_current", "--net-new-only", "--expected-net-new-count", "664"]
+    )
+    assert args.scope == "wave1_current"
+    assert args.net_new_only is True
+    assert args.expected_net_new_count == 664
+
+    hours_by_meter = {
+        "2": 25, "3": 25, "4": 25, "5": 21, "6": 25, "7": 25,
+        "8": 17, "9": 17, "10": 17, "11": 17, "12": 17, "13": 17, "14": 17, "15": 17,
+        "16": 19, "17": 19, "18": 19, "19": 19, "20": 19,
+        "21": 25, "22": 25, "23": 25, "24": 16, "25": 25, "26": 25, "27": 25,
+        "28": 21, "29": 25, "30": 25, "95": 25, "98": 25,
+    }
+    base_ts = datetime(2026, 12, 20, 8, 0, 0, tzinfo=timezone.utc)
+    rows: list[list[str]] = []
+    for mid, count in hours_by_meter.items():
+        mname = WAVE1_METER_NAMES[mid]
+        for h in range(count):
+            ts = (
+                datetime(2026, 12, 21, 7, 8, 26, tzinfo=timezone.utc)
+                if h == count - 1
+                else base_ts.replace(day=20 + (8 + h) // 24, hour=(8 + h) % 24)
+            )
+            ts_str = ts.isoformat().replace("+00:00", "Z")
+            for field_name in APPROVED_FIELD_TO_PARAMETER:
+                val_str = "50.01" if field_name == "Frequency" else f"{10 + h}.25"
+                rows.append([ts_str, EXPECTED_MEASUREMENT, mid, mname, field_name, val_str, "{}"])
+            rows.append([ts_str, EXPECTED_MEASUREMENT, mid, mname, "CurrentAVG", f"{5 + h}.50", "{}"])
+
+    # Include out-of-scope M1 CurrentAVG + blank identity to verify quarantine exclusion
+    rows.extend(
+        [
+            ["2026-12-20T08:00:00Z", EXPECTED_MEASUREMENT, "1", "APFC_Slitting", "CurrentAVG", "0.0", "{}"],
+            ["2026-12-20T08:00:00Z", EXPECTED_MEASUREMENT, "", "", "value", "", "{}"],
+        ]
+    )
+
+    csv_path = tmp_path / "wave1_with_current.csv"
+    json_path = tmp_path / "wave1_with_current.json"
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["time_utc", "measurement", "meter_id", "meter_name", "field", "value", "other_tags_json"])
+        writer.writerows(rows)
+    json_path.write_text(
+        json.dumps({"plant_id": "2011", "bucket": EXPECTED_SOURCE_BUCKET, "measurement": EXPECTED_MEASUREMENT}),
+        encoding="utf-8",
+    )
+    csv_sha = compute_file_sha256(csv_path)
+    json_sha = compute_file_sha256(json_path)
+
+    engine = _sqlite_fk_engine()
+    try:
+        with Session(bind=engine, expire_on_commit=False) as db:
+            _seed_wave1_master_data(db)
+            for mid in WAVE1_METER_NAMES:
+                cur_mp = MeterParameter(
+                    meter_id=mid,
+                    parameter_code="current",
+                    target_unit_code="A",
+                    reading_mode="instantaneous",
+                    dedup_policy="latest_wins",
+                )
+                db.add(cur_mp)
+                db.flush()
+                db.add(
+                    MeterParameterMapping(
+                        meter_parameter_id=cur_mp.id,
+                        source_id=EXPECTED_SOURCE_ID,
+                        priority=1,
+                        source_measurement=EXPECTED_MEASUREMENT,
+                        source_field="CurrentAVG",
+                        source_unit_code="A",
+                        mapping_status="verified",
+                    )
+                )
+            db.commit()
+
+            # Persist existing Wave 1 baseline (3320 rows); must ignore CurrentAVG mappings.
+            wave1_res = execute_pilot_ingestion(
+                db,
+                mode="persist",
+                scope="wave1",
+                confirm=CONFIRMATION_TOKEN,
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert wave1_res.persistence_result is not None
+            assert wave1_res.persistence_result.counts.canonical_inserted == 3320
+            wave1_job_id = wave1_res.persistence_result.job_id
+
+            # Dry-run wave1_current selects exact 664 net-new CurrentAVG observations
+            dry = execute_pilot_ingestion(
+                db,
+                mode="dry-run",
+                scope="wave1_current",
+                net_new_only=True,
+                expected_net_new_count=664,
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert dry.pilot_records_submitted == 664
+            assert dry.per_parameter_counts == {"current": 664}
+            assert len(dry.per_meter_counts) == 31
+            assert dry.mapping_resolution_failures == 0
+            assert dry.fingerprint_collisions == 0
+            assert dry.canonical_key_collisions == 0
+
+            # Persist exact 664 net-new CurrentAVG observations
+            res = execute_pilot_ingestion(
+                db,
+                mode="persist",
+                scope="wave1_current",
+                net_new_only=True,
+                expected_net_new_count=664,
+                confirm=CONFIRMATION_TOKEN,
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert res.persisted_to_database is True
+            assert res.persistence_result is not None
+            assert res.persistence_result.counts.observations_inserted == 664
+            assert res.persistence_result.counts.canonical_inserted == 664
+            assert len(db.execute(select(TelemetrySourceObservation)).scalars().all()) == 3984
+            assert len(db.execute(select(NormalizedSampleModel)).scalars().all()) == 3984
+            wave1_obs = db.execute(
+                select(TelemetrySourceObservation).where(
+                    TelemetrySourceObservation.ingestion_job_id == wave1_job_id
+                )
+            ).scalars().all()
+            assert len(wave1_obs) == 3320
+            assert all(o.occurrence_count == 1 for o in wave1_obs)
+    finally:
+        engine.dispose()
