@@ -33,6 +33,14 @@ export function buildApiUrl(path, query = {}, explicitBaseUrl) {
   const searchParams = new URLSearchParams();
 
   Object.entries(query).forEach(([key, value]) => {
+    if (Array.isArray(value)) {
+      value.forEach((item) => {
+        if (item !== undefined && item !== null && item !== "") {
+          searchParams.append(key, String(item));
+        }
+      });
+      return;
+    }
     if (value !== undefined && value !== null && value !== "") {
       searchParams.set(key, String(value));
     }

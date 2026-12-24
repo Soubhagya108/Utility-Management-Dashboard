@@ -43,6 +43,7 @@ from scripts.run_plant_2011_historical_ingestion import (
     EXPECTED_SOURCE_NAME,
     PILOT_END_UTC,
     PILOT_START_UTC,
+    WAVE1_METER_NAMES,
     RunnerPreflightError,
     build_arg_parser,
     compute_file_sha256,
@@ -811,3 +812,350 @@ def test_postgres_runner_wrong_db_persist_470_and_idempotent_replay(
                 for o in db.execute(select(TelemetrySourceObservation)).scalars().all()
             )
             assert len(db.execute(select(TelemetryIngestionJob)).scalars().all()) == 2
+
+
+def _seed_wave1_master_data(db: Session) -> None:
+    _seed_pilot_master_data(db, include_extra_non_pilot_mappings=False)
+    field_to_unit = {
+        "ActivePowerAVG": ("active_power", "kW"),
+        "ReactivePowerAVG": ("reactive_power", "kVAr"),
+        "ApparentPowerAVG": ("apparent_power", "kVA"),
+        "PowerFactorAVG": ("power_factor", "ratio"),
+        "Frequency": ("frequency", "Hz"),
+    }
+    for mid, mname in WAVE1_METER_NAMES.items():
+        if mid in APPROVED_METER_NAMES:
+            continue
+        db.add(
+            Meter(
+                meter_id=mid,
+                meter_name=mname,
+                utility_type="electricity",
+                scope_type="area",
+                plant_id=EXPECTED_PLANT_ID,
+                include_in_plant_total=False,
+            )
+        )
+        db.flush()
+        for src_field, (p_code, u_code) in field_to_unit.items():
+            mp = MeterParameter(
+                meter_id=mid,
+                parameter_code=p_code,
+                target_unit_code=u_code,
+                reading_mode="instantaneous",
+                dedup_policy="latest_wins",
+            )
+            db.add(mp)
+            db.flush()
+            db.add(
+                MeterParameterMapping(
+                    meter_parameter_id=mp.id,
+                    source_id=EXPECTED_SOURCE_ID,
+                    priority=1,
+                    source_measurement=EXPECTED_MEASUREMENT,
+                    source_field=src_field,
+                    source_unit_code=u_code,
+                    mapping_status="verified",
+                )
+            )
+    # Add an extra unapproved EnergyConsumption parameter/mapping on meter 3 to prove strict 5-param filtering.
+    extra_ec = MeterParameter(
+        meter_id="3",
+        parameter_code="energy_consumption",
+        target_unit_code="kWh",
+        reading_mode="cumulative_register",
+    )
+    db.add(extra_ec)
+    db.flush()
+    db.add(
+        MeterParameterMapping(
+            meter_parameter_id=extra_ec.id,
+            source_id=EXPECTED_SOURCE_ID,
+            priority=1,
+            source_measurement=EXPECTED_MEASUREMENT,
+            source_field="EnergyConsumption",
+            source_unit_code="kWh",
+            mapping_status="verified",
+        )
+    )
+    db.commit()
+
+
+def test_wave1_dry_run_supports_31_meters_preserves_pilot_and_never_persists(
+    tmp_path: Path,
+) -> None:
+    parser = build_arg_parser()
+    args = parser.parse_args(["--scope", "wave1"])
+    assert args.scope == "wave1"
+    assert args.mode == "dry-run"
+
+    # Build a synthetic dataset covering all 31 clean meters + excluded APFC/WBL conflict, Energy, invalid PF, duplicate.
+    rows: list[list[str]] = []
+    # 4 pilot meters (470 total) + 27 Wave 1 meters (105 each * 27 = 2835; total 3305 -> let's use exact 2850 mix!)
+    # Use 25h for 14 meters, 21h for 2, 19h for 5, 17h for 8, 16h for 1 = 3320 exact when 4 pilot + 27 wave1!
+    hours_by_meter = {
+        "2": 25, "3": 25, "4": 25, "5": 21, "6": 25, "7": 25,
+        "8": 17, "9": 17, "10": 17, "11": 17, "12": 17, "13": 17, "14": 17, "15": 17,
+        "16": 19, "17": 19, "18": 19, "19": 19, "20": 19,
+        "21": 25, "22": 25, "23": 25, "24": 16, "25": 25, "26": 25, "27": 25,
+        "28": 21, "29": 25, "30": 25, "95": 25, "98": 25,
+    }
+    base_ts = datetime(2026, 12, 20, 8, 0, 0, tzinfo=timezone.utc)
+    for mid, count in hours_by_meter.items():
+        mname = WAVE1_METER_NAMES[mid]
+        for h in range(count):
+            ts = (
+                datetime(2026, 12, 21, 7, 8, 26, tzinfo=timezone.utc)
+                if h == count - 1
+                else base_ts.replace(day=20 + (8 + h) // 24, hour=(8 + h) % 24)
+            )
+            ts_str = ts.isoformat().replace("+00:00", "Z")
+            for field_name in APPROVED_FIELD_TO_PARAMETER:
+                if mid == "16" and field_name == "ActivePowerAVG" and h == 0:
+                    val_str = "-0.0329"
+                elif mid == "29" and field_name == "ActivePowerAVG" and h == 0:
+                    val_str = "-0.0010"
+                elif mid == "30" and field_name == "ActivePowerAVG" and h == 0:
+                    val_str = "-0.0014"
+                elif field_name == "PowerFactorAVG":
+                    val_str = "-0.95"
+                elif field_name == "Frequency":
+                    val_str = "50.01"
+                else:
+                    val_str = f"{10 + h}.25"
+                rows.append([ts_str, EXPECTED_MEASUREMENT, mid, mname, field_name, val_str, "{}"])
+
+    # Add unapproved fields, conflicts, duplicate observation, and an out-of-range Wave 1 value on meter 3
+    rows.extend(
+        [
+            ["2026-12-20T10:00:00Z", EXPECTED_MEASUREMENT, "1", "APFC_Slitting", "ActivePowerAVG", "0.0", "{}"],
+            ["2026-12-20T10:00:00Z", EXPECTED_MEASUREMENT, "1", "WBL_1_Coil_Feed_Line", "MDI", "240301.8", "{}"],
+            ["2026-12-20T10:00:00Z", EXPECTED_MEASUREMENT, "", "", "value", "", "{}"],
+            ["2026-12-20T10:00:00Z", EXPECTED_MEASUREMENT, "3", "Slitting_Line", "EnergyConsumption", "1552890.0", "{}"],
+            # Duplicate of meter 3 ActivePowerAVG at 08:00Z
+            ["2026-12-20T08:00:00Z", EXPECTED_MEASUREMENT, "3", "Slitting_Line", "ActivePowerAVG", "99.9", "{}"],
+            # Out-of-range PowerFactorAVG on meter 22 (kept out of CSV primary window timestamp -> non-colliding timestamp)
+            ["2026-12-20T07:30:00Z", EXPECTED_MEASUREMENT, "22", "Shade_Light", "PowerFactorAVG", "2.50", "{}"],
+        ]
+    )
+
+    csv_path = tmp_path / "wave1.csv"
+    json_path = tmp_path / "wave1.json"
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["time_utc", "measurement", "meter_id", "meter_name", "field", "value", "other_tags_json"])
+        writer.writerows(rows)
+    json_path.write_text(
+        json.dumps({"plant_id": "2011", "bucket": EXPECTED_SOURCE_BUCKET, "measurement": EXPECTED_MEASUREMENT}),
+        encoding="utf-8",
+    )
+    csv_sha = compute_file_sha256(csv_path)
+    json_sha = compute_file_sha256(json_path)
+
+    engine = _sqlite_fk_engine()
+    try:
+        with Session(bind=engine, expire_on_commit=False) as db:
+            _seed_wave1_master_data(db)
+
+            # First simulate existing 470 pilot persisted baseline using scope="pilot".
+            pilot_csv, pilot_json, p_sha, pj_sha, p_cnt = _write_synthetic_dataset(tmp_path)
+            pilot_res = execute_pilot_ingestion(
+                db,
+                mode="persist",
+                scope="pilot",
+                confirm=CONFIRMATION_TOKEN,
+                csv_path=pilot_csv,
+                json_path=pilot_json,
+                expected_csv_sha256=p_sha,
+                expected_json_sha256=pj_sha,
+                expected_row_count=p_cnt,
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert pilot_res.persistence_result is not None
+            assert pilot_res.persistence_result.counts.canonical_inserted == 470
+
+            # Now execute Wave 1 dry-run against DB that ALREADY has the 470 pilot rows!
+            dry = execute_pilot_ingestion(
+                db,
+                mode="dry-run",
+                scope="wave1",
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert dry.persisted_to_database is False
+            assert dry.scope == "wave1"
+            # 3320 valid + 1 duplicate (forwarded for pipeline dedup_policy) + 1 out-of-range PF = 3322 submitted
+            assert dry.pilot_records_submitted == 3322
+            assert dry.pilot_usable_count == 3321
+            assert dry.pilot_unusable_count == 1
+            assert dry.pilot_duplicate_rows == 1
+            assert dry.negative_active_power_count == 3
+            assert dry.already_persisted_sample_count == 470
+            assert dry.new_eligible_sample_count == 2851
+            assert len(dry.per_meter_counts) == 31
+            assert dry.excluded_out_of_scope_count == 4
+            assert dry.mapping_resolution_failures == 0
+
+            # Confirm persistence tables remain untouched at exact 470 pilot baseline!
+            assert len(db.execute(select(TelemetryIngestionJob)).scalars().all()) == 1
+            assert len(db.execute(select(NormalizedSampleModel)).scalars().all()) == 470
+            assert db.execute(select(QuarantinedTelemetryRecord)).scalars().all() == []
+            assert db.execute(select(CumulativeRegisterInterval)).scalars().all() == []
+    finally:
+        engine.dispose()
+
+
+def test_wave1_net_new_only_persists_2850_without_touching_470_pilot(
+    tmp_path: Path,
+) -> None:
+    parser = build_arg_parser()
+    args = parser.parse_args(
+        ["--scope", "wave1", "--net-new-only", "--expected-net-new-count", "2850"]
+    )
+    assert args.scope == "wave1"
+    assert args.net_new_only is True
+    assert args.expected_net_new_count == 2850
+
+    hours_by_meter = {
+        "2": 25, "3": 25, "4": 25, "5": 21, "6": 25, "7": 25,
+        "8": 17, "9": 17, "10": 17, "11": 17, "12": 17, "13": 17, "14": 17, "15": 17,
+        "16": 19, "17": 19, "18": 19, "19": 19, "20": 19,
+        "21": 25, "22": 25, "23": 25, "24": 16, "25": 25, "26": 25, "27": 25,
+        "28": 21, "29": 25, "30": 25, "95": 25, "98": 25,
+    }
+    base_ts = datetime(2026, 12, 20, 8, 0, 0, tzinfo=timezone.utc)
+    rows: list[list[str]] = []
+    for mid, count in hours_by_meter.items():
+        mname = WAVE1_METER_NAMES[mid]
+        for h in range(count):
+            ts = (
+                datetime(2026, 12, 21, 7, 8, 26, tzinfo=timezone.utc)
+                if h == count - 1
+                else base_ts.replace(day=20 + (8 + h) // 24, hour=(8 + h) % 24)
+            )
+            ts_str = ts.isoformat().replace("+00:00", "Z")
+            for field_name in APPROVED_FIELD_TO_PARAMETER:
+                if mid in ("16", "29", "30") and field_name == "ActivePowerAVG" and h == 0:
+                    val_str = "-0.0329" if mid == "16" else "-0.0010"
+                elif field_name == "PowerFactorAVG":
+                    val_str = "-0.95"
+                elif field_name == "Frequency":
+                    val_str = "50.01"
+                else:
+                    val_str = f"{10 + h}.25"
+                rows.append([ts_str, EXPECTED_MEASUREMENT, mid, mname, field_name, val_str, "{}"])
+
+    csv_path = tmp_path / "wave1_net_new.csv"
+    json_path = tmp_path / "wave1_net_new.json"
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["time_utc", "measurement", "meter_id", "meter_name", "field", "value", "other_tags_json"])
+        writer.writerows(rows)
+    json_path.write_text(
+        json.dumps({"plant_id": "2011", "bucket": EXPECTED_SOURCE_BUCKET, "measurement": EXPECTED_MEASUREMENT}),
+        encoding="utf-8",
+    )
+    csv_sha = compute_file_sha256(csv_path)
+    json_sha = compute_file_sha256(json_path)
+
+    engine = _sqlite_fk_engine()
+    try:
+        with Session(bind=engine, expire_on_commit=False) as db:
+            _seed_wave1_master_data(db)
+
+            # Persist initial 470 pilot rows (job #1)
+            pilot_res = execute_pilot_ingestion(
+                db,
+                mode="persist",
+                scope="pilot",
+                confirm=CONFIRMATION_TOKEN,
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert pilot_res.persistence_result is not None
+            pilot_job_id = pilot_res.persistence_result.job_id
+
+            # Net-new dry-run selects exact 2850 candidates with zero collisions
+            dry = execute_pilot_ingestion(
+                db,
+                mode="dry-run",
+                scope="wave1",
+                net_new_only=True,
+                expected_net_new_count=2850,
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert dry.pilot_records_submitted == 2850
+            assert dry.excluded_existing_count == 470
+            assert dry.fingerprint_collisions == 0
+            assert dry.canonical_key_collisions == 0
+            assert len(db.execute(select(NormalizedSampleModel)).scalars().all()) == 470
+
+            # Net-new persist inserts exact 2850 new observations/samples without replaying original 470
+            res = execute_pilot_ingestion(
+                db,
+                mode="persist",
+                scope="wave1",
+                net_new_only=True,
+                expected_net_new_count=2850,
+                confirm=CONFIRMATION_TOKEN,
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert res.persisted_to_database is True
+            assert res.persistence_result is not None
+            assert res.persistence_result.counts.observations_inserted == 2850
+            assert res.persistence_result.counts.observations_deduplicated == 0
+            assert res.persistence_result.counts.canonical_inserted == 2850
+            assert len(db.execute(select(TelemetryIngestionJob)).scalars().all()) == 2
+            assert len(db.execute(select(TelemetrySourceObservation)).scalars().all()) == 3320
+            assert len(db.execute(select(NormalizedSampleModel)).scalars().all()) == 3320
+            # Original pilot observations retain job #1 and occurrence_count == 1
+            orig_obs = db.execute(
+                select(TelemetrySourceObservation).where(
+                    TelemetrySourceObservation.ingestion_job_id == pilot_job_id
+                )
+            ).scalars().all()
+            assert len(orig_obs) == 470
+            assert all(o.occurrence_count == 1 for o in orig_obs)
+
+            # Re-running net-new-only against already-populated 3320 DB when expecting 2850 must block cleanly.
+            with pytest.raises(RunnerPreflightError, match="Net-new candidate count mismatch"):
+                execute_pilot_ingestion(
+                    db,
+                    mode="persist",
+                    scope="wave1",
+                    net_new_only=True,
+                    expected_net_new_count=2850,
+                    confirm=CONFIRMATION_TOKEN,
+                    csv_path=csv_path,
+                    json_path=json_path,
+                    expected_csv_sha256=csv_sha,
+                    expected_json_sha256=json_sha,
+                    expected_row_count=len(rows),
+                    expected_alembic_revision=None,
+                    require_postgres=False,
+                )
+    finally:
+        engine.dispose()

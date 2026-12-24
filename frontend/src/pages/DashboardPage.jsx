@@ -1,41 +1,31 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Activity, Gauge, Menu } from "lucide-react";
+import { Activity, AlertCircle, ArrowRight, Gauge, Menu, Zap } from "lucide-react";
 import "../App.css";
 import KpiCard from "../components/cards/KpiCard";
-import BaselineIndicator from "../components/common/BaselineIndicator";
-import ElectricalDemandMonitoring from "../components/charts/ElectricalDemandMonitoring";
-import ElectricityFlowPreview from "../components/flows/ElectricityFlowPreview";
-import HistoricalConsumptionAnalytics from "../components/charts/HistoricalConsumptionAnalytics";
 import Sidebar from "../components/layout/Sidebar";
-import { periods, plantData } from "../data/mock/plantData";
+import OverviewElectricitySection from "../components/overview/OverviewElectricitySection";
+import {
+  APPROVED_PLANT_2011_PARAMETER_CODES,
+  MAX_TELEMETRY_SERIES_LIMIT,
+  PLANT_2011_ID,
+} from "../api/telemetry";
+import { usePlantSelection } from "../context/plantSelectionContext";
+import { usePlantMeters, usePlantTelemetry } from "../hooks/usePlantTelemetry";
+import {
+  buildOverviewElectricityKpiCard,
+  buildOverviewElectricitySummary,
+  resolveOverviewElectricityStatus,
+} from "../utils/overviewElectricity";
 import {
   approveBaselineDraft,
   approveDemandConfigurationDraft,
   createBaselineRevision,
-  initialDemandConfigurations,
   initialBaselineRecords,
-  saveDemandConfigurationDraft,
+  initialDemandConfigurations,
   saveBaselineDraft,
-  getApplicableBaseline,
-  getApplicableDemandConfiguration,
+  saveDemandConfigurationDraft,
 } from "../data/mock/baselineData";
-import {
-  DEMO_SNAPSHOT_TIMESTAMP,
-  getConsumptionReadings as getElectricityConsumptionReadings,
-} from "../data/mock/electricityData";
-import { getWaterConsumptionReadings } from "../data/mock/waterData";
-import { getAirConsumptionReadings } from "../data/mock/compressedAirData";
-import {
-  getGasConsumptionReadings,
-  getGasConfiguration,
-} from "../data/mock/gasData";
-import {
-  calculateBaselineComparison,
-  baselinePeriodForReportingPeriod,
-  sumValidPeriodReadings,
-} from "../utils/energyIntelligence";
-import { formatNumber } from "../utils/formatters";
-import { getUtilityMeterRecords } from "../data/managementData";
+import { periods } from "../data/mock/plantData";
 
 const ElectricityPage = lazy(() => import("./ElectricityPage"));
 const WaterPage = lazy(() => import("./WaterPage"));
@@ -71,38 +61,53 @@ const BaselineManagementPage = lazy(() =>
     default: module.BaselineManagementPage,
   })),
 );
+
+const OVERVIEW_PLACEHOLDER_UTILITIES = [
+  { title: "Water", unit: "KL", icon: Gauge, tone: "cyan" },
+  { title: "Compressed air", unit: "Nm³", icon: Gauge, tone: "violet" },
+  { title: "Gas", unit: "", icon: Gauge, tone: "amber" },
+  { title: "Diesel / DG", unit: "L", icon: Gauge, tone: "slate" },
+];
+
 function DashboardPage() {
-  const [selectedPlant, setSelectedPlant] = useState("Chakan");
+  const {
+    plants,
+    plantsStatus,
+    plantsError,
+    selectedPlantId,
+    selectedPlant,
+    setSelectedPlantId,
+    refetchPlants,
+  } = usePlantSelection();
+
   const [selectedPeriod, setSelectedPeriod] = useState("Today");
   const [activePage, setActivePage] = useState("Overview");
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
-    () => localStorage.getItem("utility-dashboard-sidebar-collapsed") === "true",
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() =>
+    typeof window !== "undefined" && typeof window.localStorage !== "undefined"
+      ? window.localStorage.getItem("utility-dashboard-sidebar-collapsed") === "true"
+      : false,
   );
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [baselineRecords, setBaselineRecords] = useState(initialBaselineRecords);
   const [demandConfigurations, setDemandConfigurations] = useState(
     initialDemandConfigurations,
   );
+
   useEffect(() => {
-    localStorage.setItem(
-      "utility-dashboard-sidebar-collapsed",
-      String(isSidebarCollapsed),
-    );
+    if (typeof window !== "undefined" && typeof window.localStorage !== "undefined") {
+      window.localStorage.setItem(
+        "utility-dashboard-sidebar-collapsed",
+        String(isSidebarCollapsed),
+      );
+    }
   }, [isSidebarCollapsed]);
+
   const handleSidebarNavigate = (page) => {
     setActivePage(page);
     setIsMobileSidebarOpen(false);
   };
-  const handleOpenElectricityFlow = () => {
-    setActivePage("Electricity");
-    setIsMobileSidebarOpen(false);
-    window.setTimeout(() => {
-      document
-        .getElementById("electricity-flow-distribution")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 120);
-  };
-  const currentPlant = plantData[selectedPlant];
+
+  const isOverviewPage = activePage === "Overview";
   const isElectricityPage = activePage === "Electricity";
   const isWaterPage = activePage === "Water";
   const isCompressedAirPage = activePage === "Compressed air";
@@ -113,165 +118,100 @@ function DashboardPage() {
   const isAlertsPage = activePage === "Alerts";
   const isReportsPage = activePage === "Reports";
   const isAdminPage = activePage === "Admin";
-  const overviewComparisons = useMemo(() => {
-    const dataByUtility = {
-      Electricity: {
-        category: "Electricity",
-        kpiName: "Energy consumption",
-        unit: "kWh",
-        readings: getElectricityConsumptionReadings(selectedPlant, selectedPeriod),
-        parameter: "energyConsumption",
-      },
-      Water: {
-        category: "Water",
-        kpiName: "Water consumption",
-        unit: "KL",
-        readings: getWaterConsumptionReadings(selectedPlant, selectedPeriod),
-        parameter: "totalVolume",
-      },
-      "Compressed air": {
-        category: "Compressed Air",
-        kpiName: "Air volume consumption",
-        unit: "Nm³",
-        readings: getAirConsumptionReadings(selectedPlant, selectedPeriod),
-        parameter: "airDelivery",
-      },
-      Gas: {
-        category: "Gas",
-        kpiName: "Gas consumption",
-        unit: getGasConfiguration(selectedPlant)?.consumptionUnit ?? "",
-        readings: getGasConsumptionReadings(selectedPlant, selectedPeriod),
-        parameter: "gasConsumption",
-      },
-      Diesel: {
-        category: "Diesel / DG",
-        kpiName: "Diesel consumption",
-        unit: "L",
-        readings: [],
-        parameter: "dieselConsumption",
-      },
-    };
 
-    return Object.fromEntries(
-      Object.entries(dataByUtility).map(([utilityName, data]) => {
-        const actual = sumValidPeriodReadings(
-          data.readings,
-          selectedPeriod,
-          data.parameter,
-        );
-        return [
-          utilityName,
-          {
-            ...actual,
-            unit: data.unit,
-            baselineRecord: getApplicableBaseline({
-              records: baselineRecords,
-              plant: selectedPlant,
-              utilityCategory: data.category,
-              kpiName: data.kpiName,
-              applicablePeriod: baselinePeriodForReportingPeriod(selectedPeriod),
-              engineeringUnit: data.unit,
-              effectiveDate:
-                actual.effectiveDate ?? DEMO_SNAPSHOT_TIMESTAMP.slice(0, 10),
-            }),
-          },
-        ];
-      }),
-    );
-  }, [baselineRecords, selectedPlant, selectedPeriod]);
-  const powerFactorComparison = useMemo(() => {
-    // Plant-level Power Factor requires an approved aggregation basis (kWh/kVAh weighting
-    // or designated incomer point). Do not present an unweighted arithmetic average.
-    const actual = {
-      value: null,
-      effectiveDate: DEMO_SNAPSHOT_TIMESTAMP.slice(0, 10),
-      qualityStatus: "unavailable",
-      staleCount: 0,
-    };
+  const selectedPlantLabel =
+    selectedPlant?.plantName ??
+    (selectedPlantId ? `Plant ${selectedPlantId}` : "No plant selected");
+  const safePlantProp = selectedPlantId ? selectedPlantLabel : "";
 
-    return {
-      ...actual,
-      unit: "ratio",
-      baselineRecord: getApplicableBaseline({
-        records: baselineRecords,
-        plant: selectedPlant,
-        utilityCategory: "Electricity",
-        kpiName: "Power Factor",
-        applicablePeriod: baselinePeriodForReportingPeriod(selectedPeriod),
-        engineeringUnit: "ratio",
-        effectiveDate:
-          actual.effectiveDate ?? DEMO_SNAPSHOT_TIMESTAMP.slice(0, 10),
-      }),
-    };
-  }, [baselineRecords, selectedPlant, selectedPeriod]);
-  const productionComparisons = useMemo(() => {
-    const effectiveDate = DEMO_SNAPSHOT_TIMESTAMP.slice(0, 10);
-    const applicablePeriod = baselinePeriodForReportingPeriod(selectedPeriod);
+  const overviewMetersQuery = usePlantMeters({
+    plantId: selectedPlantId || PLANT_2011_ID,
+    utilityType: "electricity",
+    isActive: true,
+    enabled: isOverviewPage && plantsStatus === "success" && Boolean(selectedPlantId),
+  });
 
-    return {
-      production: {
-        value: null,
-        unit: "units",
-        qualityStatus: "unavailable",
-        baselineRecord: getApplicableBaseline({
-          records: baselineRecords,
-          plant: selectedPlant,
-          utilityCategory: "Production",
-          kpiName: "Production quantity",
-          applicablePeriod,
-          engineeringUnit: "units",
-          effectiveDate,
-        }),
-      },
-      intensity: {
-        value: null,
-        unit: "kWh/unit",
-        qualityStatus: "unavailable",
-        baselineRecord: getApplicableBaseline({
-          records: baselineRecords,
-          plant: selectedPlant,
-          utilityCategory: "Electricity",
-          kpiName: "Electricity consumption per production unit",
-          applicablePeriod,
-          engineeringUnit: "kWh/unit",
-          effectiveDate,
-          methodology: "Production-normalized baseline",
-        }),
-      },
-    };
-  }, [baselineRecords, selectedPlant, selectedPeriod]);
-  const configuredBaselineCount = Object.values(overviewComparisons).filter(
-    (comparison) => comparison.baselineRecord,
-  ).length;
-  const applicableDemandConfiguration = getApplicableDemandConfiguration(
-    demandConfigurations,
-    selectedPlant,
-    DEMO_SNAPSHOT_TIMESTAMP.slice(0, 10),
+  const overviewRegisteredMeters = useMemo(
+    () =>
+      overviewMetersQuery.status === "success"
+        ? overviewMetersQuery.data.items
+        : [],
+    [overviewMetersQuery.status, overviewMetersQuery.data],
   );
-  const availableUtilityCount = Object.values(overviewComparisons).filter(
-    (comparison) => comparison.value !== null,
-  ).length;
-  const utilityQualityExceptions = getUtilityMeterRecords(
-    selectedPlant,
-    selectedPeriod,
-  ).filter((record) => record.qualityStatus !== "valid").length;
-  const thresholdExceptions = [
-    ...Object.values(overviewComparisons),
-    powerFactorComparison,
-  ].filter(
-    (comparison) => {
-      if (!comparison.baselineRecord || comparison.value === null) {
-        return false;
-      }
-      const result = calculateBaselineComparison(
-        comparison.value,
-        comparison.baselineRecord.baselineValue,
-        comparison.baselineRecord.performanceDirection,
-        comparison.baselineRecord.thresholds,
-      );
-      return ["Warning", "Critical"].includes(result.thresholdStatus);
-    },
-  ).length;
+
+  const overviewMeterIds = useMemo(
+    () => overviewRegisteredMeters.map((meter) => meter.meterId),
+    [overviewRegisteredMeters],
+  );
+
+  const overviewTelemetryQuery = usePlantTelemetry({
+    plantId: selectedPlantId || PLANT_2011_ID,
+    meterIds: overviewMeterIds,
+    parameterCodes: APPROVED_PLANT_2011_PARAMETER_CODES,
+    resolveWindowFromLatest: true,
+    limit: MAX_TELEMETRY_SERIES_LIMIT,
+    enabled:
+      isOverviewPage &&
+      plantsStatus === "success" &&
+      Boolean(selectedPlantId) &&
+      overviewMetersQuery.status === "success" &&
+      overviewMeterIds.length > 0,
+  });
+
+  const overviewElectricitySummary = useMemo(
+    () =>
+      buildOverviewElectricitySummary({
+        registeredMeters: overviewRegisteredMeters,
+        telemetryData:
+          overviewTelemetryQuery.status === "success"
+            ? overviewTelemetryQuery.data
+            : null,
+      }),
+    [
+      overviewRegisteredMeters,
+      overviewTelemetryQuery.status,
+      overviewTelemetryQuery.data,
+    ],
+  );
+
+  const overviewElectricityStatus = resolveOverviewElectricityStatus({
+    plantsStatus,
+    selectedPlantId,
+    metersStatus: overviewMetersQuery.status,
+    telemetryStatus: overviewTelemetryQuery.status,
+    summary: overviewElectricitySummary,
+  });
+
+  const overviewElectricityError =
+    overviewMetersQuery.error ?? overviewTelemetryQuery.error ?? null;
+
+  const handleRetryOverviewElectricity = () => {
+    if (overviewMetersQuery.status === "error") {
+      overviewMetersQuery.refetch();
+      return;
+    }
+    overviewTelemetryQuery.refetch();
+  };
+
+  const overviewElectricityCardProps = buildOverviewElectricityKpiCard({
+    status: overviewElectricityStatus,
+    plantLabel: selectedPlant ? `${selectedPlant.plantName} (ID: ${selectedPlant.plantId})` : undefined,
+    summary: overviewElectricitySummary,
+  });
+
+  const sidebarEnvTitle =
+    plantsStatus === "error"
+      ? "Backend unavailable"
+      : isElectricityPage
+        ? `${selectedPlantLabel} telemetry`
+        : selectedPlantLabel;
+
+  const sidebarEnvSubtitle =
+    plantsStatus === "error"
+      ? "Plant registry offline"
+      : isElectricityPage
+        ? "PostgreSQL telemetry API"
+        : "Electricity API connected";
 
   return (
     <div className="app-shell">
@@ -282,6 +222,8 @@ function DashboardPage() {
         onToggleCollapse={() => setIsSidebarCollapsed((collapsed) => !collapsed)}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        environmentTitle={sidebarEnvTitle}
+        environmentSubtitle={sidebarEnvSubtitle}
       />
 
       <main className="main-content">
@@ -314,7 +256,7 @@ function DashboardPage() {
                   : "INDUSTRIAL ENERGY MANAGEMENT"}
             </p>
             <h1>
-              {activePage === "Overview"
+              {isOverviewPage
                 ? "Operations overview"
                 : isElectricityPage
                   ? "Electricity Monitoring"
@@ -340,79 +282,138 @@ function DashboardPage() {
             </h1>
             <p className="page-subtitle">
               {isElectricityPage
-                ? "Monitor energy use and electrical performance across your selected plant."
+                ? `Inspect registered meters and historical electrical telemetry for ${selectedPlantLabel}.`
                 : isWaterPage
-                  ? "Monitor water consumption, flow and reuse across your selected plant."
+                  ? `Water monitoring readiness for ${selectedPlantLabel}.`
                   : isCompressedAirPage
-                    ? "Monitor compressed-air consumption, pressure and compressor performance across your selected plant."
+                    ? `Compressed-air monitoring readiness for ${selectedPlantLabel}.`
                   : isGasPage
-                    ? "Monitor configured gas consumption, flow and pressure across your selected plant."
+                    ? `Gas monitoring readiness for ${selectedPlantLabel}.`
                   : isProductionPage
-                    ? "Review the available production snapshot and identify missing production, sales and synchronization data."
+                    ? `Production and efficiency overview for ${selectedPlantLabel}.`
                     : isDrilldownPage
-                      ? "Inspect the available demo meter hierarchy, equipment readings, quality and trends."
+                      ? `Hierarchy and equipment drill-down for ${selectedPlantLabel}.`
                     : isDieselPage
-                      ? "Review Diesel / DG monitoring readiness without inferring unavailable fuel or generation readings."
+                      ? `Diesel / DG monitoring readiness for ${selectedPlantLabel}.`
                     : isAlertsPage
-                      ? "Review demo data-quality exceptions and applicable baseline-threshold alerts."
+                      ? `Alerts and exception status for ${selectedPlantLabel}.`
                   : isReportsPage
-                    ? "Configure report context, preview available demo data and export supported CSV files."
+                    ? `Report configuration and preview for ${selectedPlantLabel}.`
                   : isAdminPage
-                    ? "Review draft and approved baseline configurations and their version history."
-                  : "Monitor utility performance across your manufacturing operations."}
+                    ? `Draft and approved baseline management for ${selectedPlantLabel}.`
+                  : "Monitor registered facility readiness and utility telemetry."}
             </p>
           </div>
 
           <div className="toolbar">
             <label className="plant-control">
               <span className="control-label">Plant</span>
-              <span className="select-wrap">
-                <select
-                  aria-label="Select plant"
-                  value={selectedPlant}
-                  onChange={(event) => setSelectedPlant(event.target.value)}
-                >
-                  {Object.keys(plantData).map((plant) => (
-                    <option key={plant} value={plant}>
-                      {plant}
-                    </option>
-                  ))}
-                </select>
-              </span>
+              {plantsStatus === "loading" ? (
+                <span className="select-wrap">
+                  <select aria-label="Select plant" value="" disabled>
+                    <option value="">Loading plants…</option>
+                  </select>
+                </span>
+              ) : plantsStatus === "error" ? (
+                <div className="plant-control-error" role="alert">
+                  <span>Unavailable</span>
+                  <button
+                    type="button"
+                    className="plant-retry-button"
+                    onClick={refetchPlants}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : plantsStatus === "empty" || plants.length === 0 ? (
+                <span className="select-wrap">
+                  <select aria-label="Select plant" value="" disabled>
+                    <option value="">No registered plants</option>
+                  </select>
+                </span>
+              ) : (
+                <span className="select-wrap">
+                  <select
+                    aria-label="Select plant"
+                    value={selectedPlantId ?? ""}
+                    onChange={(event) => setSelectedPlantId(event.target.value)}
+                  >
+                    {plants.map((plant) => (
+                      <option key={plant.plantId} value={plant.plantId}>
+                        {plant.plantName}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              )}
             </label>
 
-            <div className="period-control">
-              <span className="control-label">Reporting period</span>
-              <div className="period-options" aria-label="Reporting period">
-                {periods.map((period) => (
-                  <button
-                    key={period}
-                    type="button"
-                    aria-pressed={selectedPeriod === period}
-                    className={selectedPeriod === period ? "selected" : ""}
-                    onClick={() => setSelectedPeriod(period)}
-                  >
-                    {period}
-                  </button>
-                ))}
+            {isElectricityPage ? (
+              <div className="period-control">
+                <span className="control-label">Data mode</span>
+                <span className="toolbar-static-pill">PostgreSQL Telemetry API</span>
               </div>
-            </div>
+            ) : (
+              <div className="period-control">
+                <span className="control-label">Reporting period</span>
+                <div className="period-options" aria-label="Reporting period">
+                  {periods.map((period) => (
+                    <button
+                      key={period}
+                      type="button"
+                      aria-pressed={selectedPeriod === period}
+                      className={selectedPeriod === period ? "selected" : ""}
+                      onClick={() => setSelectedPeriod(period)}
+                    >
+                      {period}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </header>
 
-        {activePage === "Overview" ? (
-          <div className="workspace">
-            {/* <div className="simulation-notice" role="note">
-              <span className="notice-indicator" />
-              <div>
-                <strong>Simulated demo data</strong>
-                <span>
-                  These illustrative values are not live plant readings. The reporting
-                  period selector is part of the Phase 1 interface shell.
-                </span>
-              </div>
-            </div> */}
+        {plantsStatus === "loading" && (
+          <div className="global-plant-banner is-loading" role="status" aria-live="polite">
+            <strong>Loading registered plants</strong>
+            <span>Retrieving active plants from GET /api/v1/plants…</span>
+          </div>
+        )}
 
+        {plantsStatus === "error" && (
+          <div className="global-plant-banner is-error" role="alert">
+            <div className="global-plant-banner-copy">
+              <strong>
+                <AlertCircle size={15} aria-hidden="true" /> Unable to load registered plants
+              </strong>
+              <span>
+                {plantsError?.message ||
+                  "The backend plant registry is currently unavailable. Legacy demo plants are not substituted."}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="plant-retry-button"
+              onClick={refetchPlants}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {plantsStatus === "empty" && (
+          <div className="global-plant-banner is-empty" role="status">
+            <strong>No registered plants available</strong>
+            <span>
+              The backend returned zero active plants. Register a plant via the backend
+              API to enable monitoring views.
+            </span>
+          </div>
+        )}
+
+        {isOverviewPage ? (
+          <div className="workspace">
             <section className="overview-section" aria-labelledby="utility-heading">
               <div className="section-heading">
                 <div>
@@ -420,200 +421,140 @@ function DashboardPage() {
                   <h2 id="utility-heading">Utility overview</h2>
                 </div>
                 <span className="section-context">
-                  {selectedPlant} plant <span aria-hidden="true">·</span> {selectedPeriod}
+                  {selectedPlant ? (
+                    <>
+                      {selectedPlant.plantName} (ID: {selectedPlant.plantId}){" "}
+                      <span aria-hidden="true">·</span> {selectedPlant.timezone}
+                    </>
+                  ) : (
+                    "No registered plant selected"
+                  )}
                 </span>
               </div>
 
               <div className="kpi-grid">
-                {currentPlant.utilities.map((utility) => {
-                  const comparison = overviewComparisons[utility.title];
-                  return (
-                    <div className="overview-utility-card" key={utility.title}>
-                      <KpiCard
-                        {...utility}
-                        reportingPeriod={selectedPeriod}
-                        value={
-                          comparison.value === null
-                            ? "Unavailable"
-                            : formatNumber(comparison.value, 1)
-                        }
-                        unit={comparison.unit}
-                      />
-                      <BaselineIndicator
-                        compact
-                        actual={comparison.value}
-                        baselineRecord={comparison.baselineRecord}
-                        unit={comparison.unit}
-                        reportingPeriod={selectedPeriod}
-                        qualityStatus={comparison.qualityStatus}
-                        staleCount={comparison.staleCount}
-                      />
-                    </div>
-                  );
-                })}
+                <div className="overview-utility-card" key="Electricity">
+                  <KpiCard
+                    title="Electricity"
+                    icon={Zap}
+                    tone="blue"
+                    {...overviewElectricityCardProps}
+                  />
+                  {selectedPlantId && (
+                    <button
+                      type="button"
+                      className="overview-link-button"
+                      onClick={() => handleSidebarNavigate("Electricity")}
+                    >
+                      Open Electricity monitoring
+                      <ArrowRight size={13} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                {OVERVIEW_PLACEHOLDER_UTILITIES.map((utility) => (
+                  <div className="overview-utility-card" key={utility.title}>
+                    <KpiCard
+                      title={utility.title}
+                      subtitle={
+                        selectedPlant
+                          ? `${selectedPlant.plantName} (ID: ${selectedPlant.plantId})`
+                          : undefined
+                      }
+                      reportingPeriod="Backend telemetry not configured"
+                      value="Unavailable"
+                      unit=""
+                      icon={utility.icon}
+                      tone={utility.tone}
+                    />
+                  </div>
+                ))}
+
                 <div className="overview-utility-card" key="Power Factor">
                   <KpiCard
-                    title="Power factor"
-                    reportingPeriod={selectedPeriod}
-                    value={
-                      powerFactorComparison.value === null
-                        ? "Unavailable"
-                        : formatNumber(powerFactorComparison.value, 3)
+                    title="Plant Power Factor"
+                    subtitle={
+                      selectedPlant
+                        ? `${selectedPlant.plantName} (ID: ${selectedPlant.plantId})`
+                        : undefined
                     }
-                    unit={powerFactorComparison.unit}
+                    reportingPeriod="Awaiting approved aggregation basis"
+                    value="Unavailable"
+                    unit=""
                     icon={Activity}
                     tone="amber"
-                  />
-                  <BaselineIndicator
-                    compact
-                    actual={powerFactorComparison.value}
-                    baselineRecord={powerFactorComparison.baselineRecord}
-                    unit={powerFactorComparison.unit}
-                    reportingPeriod={selectedPeriod}
-                    performanceDirection="higher"
-                    qualityStatus={powerFactorComparison.qualityStatus}
-                    staleCount={powerFactorComparison.staleCount}
                   />
                 </div>
               </div>
             </section>
 
-            <ElectricalDemandMonitoring
-              key={selectedPlant}
-              selectedPlant={selectedPlant}
-              demandConfigurations={demandConfigurations}
-            />
-
-            <HistoricalConsumptionAnalytics
-              selectedPlant={selectedPlant}
-              showUtilitySelector
-            />
-
-            <ElectricityFlowPreview
-              selectedPlant={selectedPlant}
-              reportingPeriod={selectedPeriod}
-              onOpenFlowView={handleOpenElectricityFlow}
+            <OverviewElectricitySection
+              status={overviewElectricityStatus}
+              plantId={selectedPlantId}
+              plantLabel={selectedPlantLabel}
+              summary={overviewElectricitySummary}
+              error={overviewElectricityError}
+              onRetry={handleRetryOverviewElectricity}
+              onOpenElectricity={() => handleSidebarNavigate("Electricity")}
             />
 
             <section className="management-indicators" aria-labelledby="management-indicators-heading">
               <div className="section-heading">
                 <div>
-                  <p className="section-kicker">MANAGEMENT INTELLIGENCE</p>
-                  <h2 id="management-indicators-heading">Configuration and data status</h2>
+                  <p className="section-kicker">PLANT INTEGRATION STATUS</p>
+                  <h2 id="management-indicators-heading">Registered facility summary</h2>
                 </div>
-                <span className="sample-tag">Illustrative</span>
+                <span className="sample-tag">
+                  {plantsStatus === "success" ? "Backend Registry" : "Status"}
+                </span>
               </div>
               <div className="indicator-grid">
                 <article>
-                  <span>Utility baselines</span>
-                  <strong>{configuredBaselineCount} of 5 configured</strong>
-                  <p>
-                    Approved targets matching the selected plant and reporting period.
-                  </p>
-                </article>
-                <article>
-                  <span>Contract demand</span>
+                  <span>Selected plant</span>
                   <strong>
-                    {applicableDemandConfiguration ? "Configured" : "Not configured"}
+                    {selectedPlant
+                      ? `${selectedPlant.plantName} (${selectedPlant.plantId})`
+                      : "None"}
                   </strong>
                   <p>
-                    Configured limits apply only to an applicable meter; the demand
-                    trend uses illustrative intervals and is not live.
+                    Retrieved dynamically from GET /api/v1/plants using centralized
+                    PlantSelectionProvider state.
                   </p>
                 </article>
                 <article>
-                  <span>Utility data availability</span>
-                  <strong>{availableUtilityCount} of 5 utilities available</strong>
-                  <p>
-                    Available means a valid demo period total exists; this is not
-                    live meter health.
-                  </p>
-                </article>
-                <article>
-                  <span>Production-normalized actual</span>
-                  <strong>Unavailable</strong>
-                  <p>No synchronized production series is available for target comparison.</p>
-                </article>
-                <article>
-                  <span>Operational alerts</span>
+                  <span>Electricity telemetry</span>
                   <strong>
-                    {utilityQualityExceptions + thresholdExceptions} demo exceptions
+                    {overviewElectricityStatus === "success"
+                      ? `${overviewElectricitySummary.reportingMeterCount} of ${overviewElectricitySummary.totalRegisteredMeters} meters reporting`
+                      : overviewElectricityStatus === "loading"
+                        ? "Loading…"
+                        : overviewElectricityStatus === "error"
+                          ? "Backend unavailable"
+                          : selectedPlantId
+                            ? "Not configured"
+                            : "Unavailable"}
                   </strong>
                   <p>
-                    Derived from sample data quality and applicable configured
-                    thresholds; no live alert service is connected.
+                    Per-meter KPIs and trend charts are available on the Electricity tab;
+                    plant-wide kWh totals await SLD confirmation.
                   </p>
                 </article>
-              </div>
-            </section>
-
-            <section className="production-section" aria-labelledby="production-heading">
-              <div className="section-heading">
-                <div>
-                  <p className="section-kicker">OPERATING CONTEXT</p>
-                  <h2 id="production-heading">Production &amp; energy intensity</h2>
-                </div>
-                <span className="sample-tag">Illustrative</span>
-              </div>
-
-              <div className="production-card">
-                <div className="production-intro">
-                  <span className="production-icon">
-                    <Gauge size={20} aria-hidden="true" />
-                  </span>
-                  <div>
-                    <h3>Selected-period comparison · {selectedPeriod}</h3>
-                    <p>
-                      Production readings are not synchronized with utility data;
-                      no production values are inferred.
-                    </p>
-                  </div>
-                </div>
-                <div className="production-metrics">
-                  <div className="production-metric">
-                    <span>Production quantity · {selectedPeriod}</span>
-                    <strong>Unavailable<small> units</small></strong>
-                    <BaselineIndicator
-                      compact
-                      actual={productionComparisons.production.value}
-                      baselineRecord={productionComparisons.production.baselineRecord}
-                      unit={productionComparisons.production.unit}
-                      reportingPeriod={selectedPeriod}
-                      performanceDirection="higher"
-                      qualityStatus={productionComparisons.production.qualityStatus}
-                    />
-                  </div>
-                  <div className="production-metric">
-                    <span>Electricity consumption · {selectedPeriod}</span>
-                    <strong>
-                      {overviewComparisons.Electricity.value === null
-                        ? "Unavailable"
-                        : formatNumber(overviewComparisons.Electricity.value, 1)}
-                      <small> kWh</small>
-                    </strong>
-                    <BaselineIndicator
-                      compact
-                      actual={overviewComparisons.Electricity.value}
-                      baselineRecord={overviewComparisons.Electricity.baselineRecord}
-                      unit={overviewComparisons.Electricity.unit}
-                      reportingPeriod={selectedPeriod}
-                      qualityStatus={overviewComparisons.Electricity.qualityStatus}
-                      staleCount={overviewComparisons.Electricity.staleCount}
-                    />
-                  </div>
-                  <div className="production-metric">
-                    <span>Electricity per production unit · {selectedPeriod}</span>
-                    <strong>Unavailable<small> kWh/unit</small></strong>
-                    <BaselineIndicator
-                      compact
-                      actual={productionComparisons.intensity.value}
-                      baselineRecord={productionComparisons.intensity.baselineRecord}
-                      unit={productionComparisons.intensity.unit}
-                      reportingPeriod={selectedPeriod}
-                      qualityStatus={productionComparisons.intensity.qualityStatus}
-                    />
-                  </div>
-                </div>
+                <article>
+                  <span>Other utility streams</span>
+                  <strong>Not configured</strong>
+                  <p>
+                    Water, compressed air, gas, diesel, and production remain withheld
+                    rather than substituting legacy demo values.
+                  </p>
+                </article>
+                <article>
+                  <span>Plant-level SLD &amp; demand</span>
+                  <strong>Pending validation</strong>
+                  <p>
+                    Cumulative registers, MDI limits, and production-normalized baselines
+                    await engineering sign-off.
+                  </p>
+                </article>
               </div>
             </section>
           </div>
@@ -626,10 +567,8 @@ function DashboardPage() {
             }
           >
             <ElectricityPage
-              selectedPlant={selectedPlant}
-              reportingPeriod={selectedPeriod}
-              baselineRecords={baselineRecords}
-              demandConfigurations={demandConfigurations}
+              key={selectedPlantId || "no-plant"}
+              plantId={selectedPlantId}
             />
           </Suspense>
         ) : isWaterPage ? (
@@ -641,7 +580,7 @@ function DashboardPage() {
             }
           >
             <WaterPage
-              selectedPlant={selectedPlant}
+              selectedPlant={safePlantProp}
               reportingPeriod={selectedPeriod}
               baselineRecords={baselineRecords}
             />
@@ -655,7 +594,7 @@ function DashboardPage() {
             }
           >
             <CompressedAirPage
-              selectedPlant={selectedPlant}
+              selectedPlant={safePlantProp}
               reportingPeriod={selectedPeriod}
               baselineRecords={baselineRecords}
             />
@@ -669,31 +608,31 @@ function DashboardPage() {
             }
           >
             <GasPage
-              selectedPlant={selectedPlant}
+              selectedPlant={safePlantProp}
               reportingPeriod={selectedPeriod}
               baselineRecords={baselineRecords}
             />
           </Suspense>
         ) : isProductionPage ? (
           <Suspense fallback={<section className="module-placeholder">Loading production analysis…</section>}>
-            <ProductionPage selectedPlant={selectedPlant} />
+            <ProductionPage selectedPlant={safePlantProp} />
           </Suspense>
         ) : isDrilldownPage ? (
           <Suspense fallback={<section className="module-placeholder">Loading plant drill-down…</section>}>
             <PlantDrilldownPage
-              selectedPlant={selectedPlant}
+              selectedPlant={safePlantProp}
               reportingPeriod={selectedPeriod}
               onNavigate={handleSidebarNavigate}
             />
           </Suspense>
         ) : isDieselPage ? (
           <Suspense fallback={<section className="module-placeholder">Loading Diesel / DG…</section>}>
-            <DieselPage selectedPlant={selectedPlant} />
+            <DieselPage selectedPlant={safePlantProp} />
           </Suspense>
         ) : isAlertsPage ? (
           <Suspense fallback={<section className="module-placeholder">Loading alerts…</section>}>
             <AlertsPage
-              selectedPlant={selectedPlant}
+              selectedPlant={safePlantProp}
               reportingPeriod={selectedPeriod}
               baselineRecords={baselineRecords}
             />
@@ -701,15 +640,15 @@ function DashboardPage() {
         ) : isReportsPage ? (
           <Suspense fallback={<section className="module-placeholder">Loading reports…</section>}>
             <ReportsPage
-              selectedPlant={selectedPlant}
+              selectedPlant={safePlantProp}
               reportingPeriod={selectedPeriod}
             />
           </Suspense>
         ) : isAdminPage ? (
           <Suspense fallback={<section className="module-placeholder">Loading baseline management…</section>}>
             <BaselineManagementPage
-              key={selectedPlant}
-              selectedPlant={selectedPlant}
+              key={safePlantProp || "no-plant"}
+              selectedPlant={safePlantProp}
               baselineRecords={baselineRecords}
               demandConfigurations={demandConfigurations}
               onSave={(draft) =>

@@ -51,6 +51,8 @@ function Sidebar({
   onToggleCollapse,
   isMobileOpen,
   onCloseMobile,
+  environmentTitle = "Demo environment",
+  environmentSubtitle = "No live meters connected",
 }) {
   return (
     <>
@@ -138,11 +140,11 @@ function Sidebar({
           ))}
         </nav>
 
-        <div className="sidebar-footer" title="Demo environment — no live meters connected">
+        <div className="sidebar-footer" title={`${environmentTitle} — ${environmentSubtitle}`}>
           <span className="demo-status-dot" />
           <span>
-            <strong>Demo environment</strong>
-            <small>No live meters connected</small>
+            <strong>{environmentTitle}</strong>
+            <small>{environmentSubtitle}</small>
           </span>
         </div>
       </aside>

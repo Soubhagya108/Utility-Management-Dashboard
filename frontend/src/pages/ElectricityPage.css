@@ -891,3 +891,717 @@
 .meter-status-banner {
   margin-top: 14px;
 }
+
+
+/* Plant 2011 Live Historical Dashboard Extensions */
+.context-utc-subtext {
+  color: #8491a4;
+  font-size: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.electricity-live-indicator {
+  display: inline-flex;
+  min-height: 29px;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid #cfe0f5;
+  border-radius: 6px;
+  color: #245ca8;
+  background: #eef5ff;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.45px;
+  white-space: nowrap;
+}
+
+.window-panel,
+.meter-selector-panel,
+.safeguards-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.secondary-refresh-button,
+.clear-selection-button,
+.apply-window-button {
+  display: inline-flex;
+  min-height: 33px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid #dce5f0;
+  border-radius: 7px;
+  color: #2d425e;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.secondary-refresh-button:hover:not(:disabled),
+.clear-selection-button:hover:not(:disabled) {
+  border-color: #b7c9e2;
+  background: #f6f9fe;
+}
+
+.secondary-refresh-button:disabled,
+.clear-selection-button:disabled {
+  color: #a6b2c2;
+  background: #f8fafc;
+  cursor: not-allowed;
+}
+
+.apply-window-button {
+  border-color: #3276df;
+  color: #fff;
+  background: #3276df;
+}
+
+.apply-window-button:hover {
+  background: #2866c7;
+}
+
+.window-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.window-active-pill {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid #e6edf5;
+  border-radius: 7px;
+  color: #55667e;
+  background: #f8fafc;
+  font-size: 9px;
+}
+
+.window-active-pill code {
+  color: #22344d;
+  font-size: 9px;
+}
+
+.custom-window-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #e8eef5;
+  border-radius: 8px;
+  background: #f9fbfd;
+}
+
+.custom-window-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #67778e;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.custom-window-form input {
+  height: 33px;
+  padding: 0 9px;
+  border: 1px solid #dce4ef;
+  border-radius: 6px;
+  color: #2a3b53;
+  background: #fff;
+  font: inherit;
+  font-size: 10px;
+}
+
+.window-error-banner {
+  justify-content: flex-start;
+}
+
+.meter-selector-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
+
+.meter-selector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.selected-meter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.selected-meter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid #dce5f1;
+  border-radius: 20px;
+  color: #30425a;
+  background: #f7faff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.selected-meter-pill.is-focus {
+  border-color: #3276df;
+  background: #e9f2ff;
+  color: #1f4f96;
+}
+
+.meter-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px;
+  max-height: 250px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.meter-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #e3eaf2;
+  border-radius: 7px;
+  color: #394b63;
+  background: #fbfcfe;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  text-align: left;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.meter-chip:hover {
+  border-color: #9fc0ea;
+  background: #f5f9ff;
+}
+
+.meter-chip.is-selected {
+  border-color: #3276df;
+  background: #edf4ff;
+  color: #1c4788;
+}
+
+.meter-chip-id {
+  flex: 0 0 auto;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(36, 54, 80, 0.08);
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.meter-chip.is-selected .meter-chip-id {
+  color: #fff;
+  background: #3276df;
+}
+
+.meter-chip-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meter-chip-check {
+  flex: 0 0 auto;
+  color: #3276df;
+}
+
+.meter-filter-empty {
+  margin: 6px 0;
+  color: #7c899c;
+  font-size: 10px;
+}
+
+.electricity-kpi-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kpi-focus-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #6b798e;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.kpi-focus-picker select {
+  min-height: 33px;
+  padding: 0 10px;
+  border: 1px solid #dce4ef;
+  border-radius: 7px;
+  color: #293a52;
+  background: #fff;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.plant2011-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 13px;
+}
+
+.comparison-table-wrap {
+  margin-top: 12px;
+}
+
+.comparison-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.comparison-cell strong {
+  color: #22334c;
+  font-size: 10px;
+}
+
+.comparison-cell small,
+.comparison-unavailable {
+  color: #8491a4;
+  font-size: 8px;
+}
+
+.plant2011-trend-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.trend-heading-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.trend-badge-negative {
+  padding: 3px 7px;
+  border: 1px solid #d4e3f7;
+  border-radius: 5px;
+  color: #2b5fa3;
+  background: #f2f7ff;
+  font-size: 8px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.trend-series-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 8px;
+  color: #6b798e;
+  font-size: 9px;
+}
+
+.trend-series-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tooltip-utc {
+  color: #9aa5b4 !important;
+  font-size: 8px !important;
+  text-transform: none !important;
+}
+
+.tooltip-series-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.tooltip-series-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+}
+
+.tooltip-series-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 2px;
+}
+
+.tooltip-series-name {
+  color: #5b6b82;
+  margin-right: auto;
+}
+
+.safeguards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 11px;
+}
+
+.safeguard-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px;
+  border: 1px solid #e9eef5;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.safeguard-status {
+  color: #8f631d;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.35px;
+  text-transform: uppercase;
+}
+
+.safeguard-card h3 {
+  margin: 0;
+  color: #243650;
+  font-size: 11px;
+}
+
+.safeguard-card p {
+  margin: 0;
+  color: #7c899c;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+@media (max-width: 960px) {
+  .plant2011-trend-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+
+/* Quick Graph Visibility & Threshold Popover */
+.trends-toolbar-heading {
+  flex-wrap: wrap;
+}
+
+.trends-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.graph-selector-wrapper {
+  position: relative;
+}
+
+.graph-selector-trigger {
+  display: inline-flex;
+  min-height: 33px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  border: 1px solid #d7e2ef;
+  border-radius: 7px;
+  color: #243954;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.graph-selector-trigger:hover,
+.graph-selector-trigger.is-open {
+  border-color: #3276df;
+  background: #f3f8ff;
+  color: #1f4f96;
+}
+
+.graph-selector-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  background: transparent;
+}
+
+.graph-selector-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  width: min(410px, 90vw);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #d5e0ec;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 14px 34px rgba(17, 36, 63, 0.16);
+}
+
+.graph-selector-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid #edf1f6;
+  background: #f9fbfd;
+}
+
+.graph-selector-header strong {
+  display: block;
+  color: #1d2c43;
+  font-size: 11px;
+}
+
+.graph-selector-header small {
+  color: #7c8a9d;
+  font-size: 8px;
+}
+
+.graph-selector-close {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  color: #6b7a8f;
+  background: transparent;
+  cursor: pointer;
+}
+
+.graph-selector-close:hover {
+  background: #edf2f8;
+}
+
+.graph-selector-master-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  border-bottom: 1px solid #edf1f6;
+  background: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  color: #2c405c;
+}
+
+.graph-master-count {
+  color: #7b899c;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.graph-selector-list {
+  display: flex;
+  max-height: 330px;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  padding: 10px 14px;
+}
+
+.graph-param-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid #e6ecf4;
+  border-radius: 8px;
+  background: #fcfdff;
+}
+
+.graph-param-item.is-unavailable {
+  border-color: #edf1f6;
+  background: #f8fafc;
+  opacity: 0.78;
+}
+
+.graph-param-item.has-error {
+  border-color: #e6aaaa;
+  background: #fff8f8;
+}
+
+.graph-param-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.graph-checkbox-label,
+.graph-threshold-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  font-size: 10px;
+  color: #263850;
+}
+
+.graph-param-item.is-unavailable .graph-checkbox-label {
+  cursor: not-allowed;
+  color: #7c899c;
+}
+
+.graph-param-name {
+  font-weight: 700;
+}
+
+.graph-param-unit {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #edf2f8;
+  color: #53667f;
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.graph-threshold-toggle {
+  color: #4f637d;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.graph-unavailable-badge {
+  color: #8f631d;
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.graph-threshold-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed #e5ecf4;
+}
+
+.graph-threshold-inputs label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: #6b798e;
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.graph-threshold-inputs input {
+  height: 29px;
+  padding: 0 8px;
+  border: 1px solid #d8e2ee;
+  border-radius: 6px;
+  color: #22344d;
+  background: #fff;
+  font: inherit;
+  font-size: 10px;
+}
+
+.graph-param-error,
+.graph-footer-error {
+  margin: 0;
+  color: #b42318;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.graph-selector-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid #edf1f6;
+  background: #f9fbfd;
+}
+
+.graph-footer-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.graph-cancel-button,
+.graph-apply-button {
+  min-height: 30px;
+  padding: 0 13px;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.graph-cancel-button {
+  border: 1px solid #d8e2ee;
+  color: #364963;
+  background: #fff;
+}
+
+.graph-cancel-button:hover {
+  background: #f3f6fa;
+}
+
+.graph-apply-button {
+  border: 1px solid #3276df;
+  color: #fff;
+  background: #3276df;
+}
+
+.graph-apply-button:hover {
+  background: #2764c2;
+}
+
+.legend-line-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2px dashed #0284c7;
+}
+
+.legend-line-swatch.is-high {
+  border-top-color: #dc2626;
+}
+
+.trend-threshold-low {
+  color: #0369a1;
+  font-weight: 700;
+}
+
+.trend-threshold-high {
+  color: #b91c1c;
+  font-weight: 700;
+}

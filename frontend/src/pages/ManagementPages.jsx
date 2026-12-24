@@ -144,6 +144,10 @@ export function BaselineManagementPage({
   const [historySeries, setHistorySeries] = useState("");
   const [demandDraft, setDemandDraft] = useState(null);
   const [demandError, setDemandError] = useState("");
+  const plantOptions =
+    selectedPlant && !plantData[selectedPlant]
+      ? [selectedPlant]
+      : Object.keys(plantData);
   const baselines = useMemo(() => getBaselines({
     records: baselineRecords,
     plant: plantFilter,
@@ -265,7 +269,7 @@ export function BaselineManagementPage({
           <div className="baseline-form-grid">
             <label>Plant
               <select value={draft.plant} onChange={(event) => updateDraft("plant", event.target.value)}>
-                {Object.keys(plantData).map((plant) => <option key={plant}>{plant}</option>)}
+                {plantOptions.map((plant) => <option key={plant}>{plant}</option>)}
               </select>
             </label>
             <label>Utility
@@ -356,7 +360,7 @@ export function BaselineManagementPage({
             <div className="baseline-form-grid">
               <label>Plant
                 <select value={demandDraft.plant} onChange={(event) => setDemandDraft((current) => ({ ...current, plant: event.target.value }))}>
-                  {Object.keys(plantData).map((plant) => <option key={plant}>{plant}</option>)}
+                  {plantOptions.map((plant) => <option key={plant}>{plant}</option>)}
                 </select>
               </label>
               <label>Approved contract demand (kVA)
@@ -412,7 +416,7 @@ export function BaselineManagementPage({
             Plant
             <select value={plantFilter} onChange={(event) => setPlantFilter(event.target.value)}>
               <option value="All">All plants</option>
-              {Object.keys(plantData).map((plant) => <option key={plant} value={plant}>{plant}</option>)}
+              {plantOptions.map((plant) => <option key={plant} value={plant}>{plant}</option>)}
             </select>
           </label>
           <label>
