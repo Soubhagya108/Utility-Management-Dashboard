@@ -1,0 +1,180 @@
+{
+  "schema_version": "1.0",
+  "is_synthetic": true,
+  "synthetic_disclaimer": "Synthetic simulation metadata ONLY. Not real company meter IDs, SLD, or plant specs.",
+  "plant_id": "SIM-PLANT-WATER-01",
+  "source_id": "SRC-SYNTHETIC-WATER-SIM",
+  "measurement": "SYNTHETIC_WATER_DATA/SIM",
+  "timezone_reporting": "Asia/Kolkata",
+  "sampling_interval_seconds": 900,
+  "meters": [
+    {
+      "meter_id": "SIM-WTR-M01",
+      "meter_name": "Sim_Municipal_Fresh_Intake",
+      "utility_type": "water",
+      "classification": "source_fresh_intake",
+      "scope_type": "plant",
+      "meter_role": "fresh_incomer",
+      "parent_meter_id": null,
+      "include_in_plant_total": true,
+      "initial_total_volume_kl": "12450.000",
+      "boundary_description": "Synthetic municipal external fresh-water supply entering the plant header.",
+      "parameters": [
+        {
+          "parameter_code": "water_flow_rate",
+          "target_unit_code": "KL/hr",
+          "reading_mode": "instantaneous",
+          "source_field": "WaterFlowRate"
+        },
+        {
+          "parameter_code": "total_volume",
+          "target_unit_code": "KL",
+          "reading_mode": "cumulative_register",
+          "reset_policy": "flag_unavailable",
+          "expected_interval_seconds": 900,
+          "source_field": "TotalVolume"
+        }
+      ]
+    },
+    {
+      "meter_id": "SIM-WTR-M02",
+      "meter_name": "Sim_Borewell_Fresh_Intake",
+      "utility_type": "water",
+      "classification": "source_fresh_intake",
+      "scope_type": "plant",
+      "meter_role": "fresh_incomer",
+      "parent_meter_id": null,
+      "include_in_plant_total": true,
+      "initial_total_volume_kl": "6120.000",
+      "boundary_description": "Synthetic captive borewell external fresh-water supply entering the plant header.",
+      "parameters": [
+        {
+          "parameter_code": "water_flow_rate",
+          "target_unit_code": "KL/hr",
+          "reading_mode": "instantaneous",
+          "source_field": "WaterFlowRate"
+        },
+        {
+          "parameter_code": "total_volume",
+          "target_unit_code": "KL",
+          "reading_mode": "cumulative_register",
+          "reset_policy": "flag_unavailable",
+          "expected_interval_seconds": 900,
+          "source_field": "TotalVolume"
+        }
+      ]
+    },
+    {
+      "meter_id": "SIM-WTR-M03",
+      "meter_name": "Sim_Process_Water_Consumer",
+      "utility_type": "water",
+      "classification": "consumer_end_use",
+      "scope_type": "area",
+      "meter_role": "area_consumer",
+      "parent_meter_id": null,
+      "include_in_plant_total": false,
+      "initial_total_volume_kl": "9840.000",
+      "boundary_description": "Synthetic process-water end-use consumer supplied by the external fresh header.",
+      "parameters": [
+        {
+          "parameter_code": "water_flow_rate",
+          "target_unit_code": "KL/hr",
+          "reading_mode": "instantaneous",
+          "source_field": "WaterFlowRate"
+        },
+        {
+          "parameter_code": "total_volume",
+          "target_unit_code": "KL",
+          "reading_mode": "cumulative_register",
+          "reset_policy": "flag_unavailable",
+          "expected_interval_seconds": 900,
+          "source_field": "TotalVolume"
+        }
+      ]
+    },
+    {
+      "meter_id": "SIM-WTR-M04",
+      "meter_name": "Sim_Cooling_Tower_Makeup",
+      "utility_type": "water",
+      "classification": "consumer_end_use_blended",
+      "scope_type": "area",
+      "meter_role": "area_consumer",
+      "parent_meter_id": null,
+      "include_in_plant_total": false,
+      "initial_total_volume_kl": "14280.000",
+      "boundary_description": "Synthetic gross cooling-tower makeup combining fresh top-up and internal ETP reuse (M06).",
+      "parameters": [
+        {
+          "parameter_code": "water_flow_rate",
+          "target_unit_code": "KL/hr",
+          "reading_mode": "instantaneous",
+          "source_field": "WaterFlowRate"
+        },
+        {
+          "parameter_code": "total_volume",
+          "target_unit_code": "KL",
+          "reading_mode": "cumulative_register",
+          "reset_policy": "flag_unavailable",
+          "expected_interval_seconds": 900,
+          "source_field": "TotalVolume"
+        }
+      ]
+    },
+    {
+      "meter_id": "SIM-WTR-M05",
+      "meter_name": "Sim_Other_Utility_Consumer",
+      "utility_type": "water",
+      "classification": "consumer_end_use",
+      "scope_type": "area",
+      "meter_role": "area_consumer",
+      "parent_meter_id": null,
+      "include_in_plant_total": false,
+      "initial_total_volume_kl": "3910.000",
+      "boundary_description": "Synthetic general plant utility consumer (domestic, sanitation, auxiliary) supplied by fresh header.",
+      "parameters": [
+        {
+          "parameter_code": "water_flow_rate",
+          "target_unit_code": "KL/hr",
+          "reading_mode": "instantaneous",
+          "source_field": "WaterFlowRate"
+        },
+        {
+          "parameter_code": "total_volume",
+          "target_unit_code": "KL",
+          "reading_mode": "cumulative_register",
+          "reset_policy": "flag_unavailable",
+          "expected_interval_seconds": 900,
+          "source_field": "TotalVolume"
+        }
+      ]
+    },
+    {
+      "meter_id": "SIM-WTR-M06",
+      "meter_name": "Sim_ETP_Treated_Reuse_Supply",
+      "utility_type": "water",
+      "classification": "reused_supply_sub_stream",
+      "scope_type": "area",
+      "meter_role": "sub_feeder",
+      "parent_meter_id": "SIM-WTR-M04",
+      "include_in_plant_total": false,
+      "initial_total_volume_kl": "7640.000",
+      "boundary_description": "Synthetic ETP-treated internal reuse water metered directly feeding Cooling Tower Makeup (M04).",
+      "parameters": [
+        {
+          "parameter_code": "water_flow_rate",
+          "target_unit_code": "KL/hr",
+          "reading_mode": "instantaneous",
+          "source_field": "WaterFlowRate"
+        },
+        {
+          "parameter_code": "total_volume",
+          "target_unit_code": "KL",
+          "reading_mode": "cumulative_register",
+          "reset_policy": "flag_unavailable",
+          "expected_interval_seconds": 900,
+          "source_field": "TotalVolume"
+        }
+      ]
+    }
+  ]
+}

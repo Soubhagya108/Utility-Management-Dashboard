@@ -1,0 +1,51 @@
+{
+  "plant_id": "SIM-PLANT-WATER-01",
+  "bucket": "SYNTHETIC_WATER_SIM",
+  "measurement": "SYNTHETIC_WATER_DATA/SIM",
+  "aggregation": "synthetic 15-minute point flow (KL/hr) and exact trapezoidal totalizer (KL)",
+  "start_utc_inclusive": "2026-11-24T18:30:00Z",
+  "end_utc_exclusive": "2026-12-24T18:30:00Z",
+  "row_count": 34560,
+  "meter_count": 6,
+  "fields": [
+    "WaterFlowRate",
+    "TotalVolume"
+  ],
+  "csv_columns": [
+    "time_utc",
+    "measurement",
+    "meter_id",
+    "meter_name",
+    "field",
+    "value",
+    "other_tags_json"
+  ],
+  "is_synthetic": true,
+  "synthetic_disclaimer": "Synthetic dataset generated deterministically for development and validation. Does not represent real plant data.",
+  "seed": 20261125,
+  "sampling_interval_seconds": 900,
+  "clean_dataset": {
+    "file": "water_telemetry.csv",
+    "row_count": 34560,
+    "sha256": "574675e1b7de4d466e927b4b4a7fd73f8ca24351925ff47a15d5ee1344d2ad3b"
+  },
+  "isolated_anomalies": {
+    "file": "water_telemetry_anomalies.csv",
+    "row_count": 24,
+    "sha256": "a0b264dbb65c5405c314198c3a3699c03147633eff859385fd9410ace3fd9cbe",
+    "scenario_row_counts": {
+      "comm_outage": 4,
+      "missing_value": 6,
+      "invalid_flow": 4,
+      "duplicate_record": 4,
+      "totalizer_reset": 4,
+      "abnormal_flow_spike": 2
+    },
+    "comm_outage_omitted_window_utc": {
+      "meter_id": "SIM-WTR-M03",
+      "start_utc_inclusive": "2026-12-03T04:00:00Z",
+      "end_utc_exclusive": "2026-12-03T08:00:00Z",
+      "omitted_slot_count": 16
+    }
+  }
+}
