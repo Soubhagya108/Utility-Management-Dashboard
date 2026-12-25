@@ -75,6 +75,8 @@ _PARAM_DEFS = (
     ("energy_consumption", "Energy", "kWh", "cumulative_register", None, None),
     ("current", "Current", "A", "instantaneous", Decimal("0"), None),
     ("voltage", "Voltage", "V", "instantaneous", Decimal("0"), None),
+    ("voltage_p2n", "Phase-to-Neutral Voltage", "V", "instantaneous", Decimal("0"), None),
+    ("voltage_p2p", "Phase-to-Phase Voltage", "V", "instantaneous", Decimal("0"), None),
     ("mdi", "MDI", "unitless", "instantaneous", None, None),
 )
 
@@ -1312,5 +1314,343 @@ def test_wave1_current_dry_run_and_net_new_persist_preserves_wave1(
             ).scalars().all()
             assert len(wave1_obs) == 3320
             assert all(o.occurrence_count == 1 for o in wave1_obs)
+    finally:
+        engine.dispose()
+
+
+def test_wave1_voltage_scope_preserves_distinct_p2n_p2p_and_excludes_meter_22(
+    tmp_path: Path,
+) -> None:
+    from sqlalchemy.exc import IntegrityError
+    from scripts.run_plant_2011_historical_ingestion import VOLTAGE_CLEAN_METER_NAMES
+
+    assert "22" not in VOLTAGE_CLEAN_METER_NAMES
+    assert len(VOLTAGE_CLEAN_METER_NAMES) == 30
+
+    parser = build_arg_parser()
+    args = parser.parse_args(
+        ["--scope", "wave1_voltage", "--net-new-only", "--expected-net-new-count", "1278"]
+    )
+    assert args.scope == "wave1_voltage"
+    assert args.net_new_only is True
+    assert args.expected_net_new_count == 1278
+
+    hours_by_meter = {
+        "2": 25, "3": 25, "4": 25, "5": 21, "6": 25, "7": 25,
+        "8": 17, "9": 17, "10": 17, "11": 17, "12": 17, "13": 17, "14": 17, "15": 17,
+        "16": 19, "17": 19, "18": 19, "19": 19, "20": 19,
+        "21": 25, "22": 25, "23": 25, "24": 16, "25": 25, "26": 25, "27": 25,
+        "28": 21, "29": 25, "30": 25, "95": 25, "98": 25,
+    }
+    base_ts = datetime(2026, 12, 20, 8, 0, 0, tzinfo=timezone.utc)
+    rows: list[list[str]] = []
+    for mid, count in hours_by_meter.items():
+        mname = WAVE1_METER_NAMES[mid]
+        for h in range(count):
+            ts = (
+                datetime(2026, 12, 21, 7, 8, 26, tzinfo=timezone.utc)
+                if h == count - 1
+                else base_ts.replace(day=20 + (8 + h) // 24, hour=(8 + h) % 24)
+            )
+            ts_str = ts.isoformat().replace("+00:00", "Z")
+            for field_name in APPROVED_FIELD_TO_PARAMETER:
+                val_str = "50.01" if field_name == "Frequency" else f"{10 + h}.25"
+                rows.append([ts_str, EXPECTED_MEASUREMENT, mid, mname, field_name, val_str, "{}"])
+            rows.append([ts_str, EXPECTED_MEASUREMENT, mid, mname, "CurrentAVG", f"{5 + h}.50", "{}"])
+            # Meter 22 exhibits abnormal ~155V / ~289V from Y-phase sensing loss.
+            vp2n = "154.6886" if mid == "22" else f"{230 + (h % 5)}.1250"
+            vp2p = "289.1763" if mid == "22" else f"{400 + (h % 5)}.4500"
+            rows.append([ts_str, EXPECTED_MEASUREMENT, mid, mname, "VoltageP2NAVG", vp2n, "{}"])
+            rows.append([ts_str, EXPECTED_MEASUREMENT, mid, mname, "VoltageP2PAVG", vp2p, "{}"])
+
+    csv_path = tmp_path / "wave1_with_voltage.csv"
+    json_path = tmp_path / "wave1_with_voltage.json"
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["time_utc", "measurement", "meter_id", "meter_name", "field", "value", "other_tags_json"])
+        writer.writerows(rows)
+    json_path.write_text(
+        json.dumps({"plant_id": "2011", "bucket": EXPECTED_SOURCE_BUCKET, "measurement": EXPECTED_MEASUREMENT}),
+        encoding="utf-8",
+    )
+    csv_sha = compute_file_sha256(csv_path)
+    json_sha = compute_file_sha256(json_path)
+
+    engine = _sqlite_fk_engine()
+    try:
+        with Session(bind=engine, expire_on_commit=False) as db:
+            _seed_wave1_master_data(db)
+            for mid in WAVE1_METER_NAMES:
+                cur_mp = MeterParameter(
+                    meter_id=mid,
+                    parameter_code="current",
+                    target_unit_code="A",
+                    reading_mode="instantaneous",
+                    dedup_policy="latest_wins",
+                )
+                db.add(cur_mp)
+                db.flush()
+                db.add(
+                    MeterParameterMapping(
+                        meter_parameter_id=cur_mp.id,
+                        source_id=EXPECTED_SOURCE_ID,
+                        priority=1,
+                        source_measurement=EXPECTED_MEASUREMENT,
+                        source_field="CurrentAVG",
+                        source_unit_code="A",
+                        mapping_status="verified",
+                    )
+                )
+            for mid in VOLTAGE_CLEAN_METER_NAMES:
+                for src_field, p_code in (("VoltageP2NAVG", "voltage_p2n"), ("VoltageP2PAVG", "voltage_p2p")):
+                    v_mp = MeterParameter(
+                        meter_id=mid,
+                        parameter_code=p_code,
+                        target_unit_code="V",
+                        reading_mode="instantaneous",
+                        dedup_policy="latest_wins",
+                    )
+                    db.add(v_mp)
+                    db.flush()
+                    db.add(
+                        MeterParameterMapping(
+                            meter_parameter_id=v_mp.id,
+                            source_id=EXPECTED_SOURCE_ID,
+                            priority=1,
+                            source_measurement=EXPECTED_MEASUREMENT,
+                            source_field=src_field,
+                            source_unit_code="V",
+                            mapping_status="verified",
+                        )
+                    )
+            # Keep Meter 22 abnormal voltage mappings in draft status so it cannot pass verified normalization.
+            for src_field, p_code in (("VoltageP2NAVG", "voltage_p2n"), ("VoltageP2PAVG", "voltage_p2p")):
+                m22_mp = MeterParameter(
+                    meter_id="22",
+                    parameter_code=p_code,
+                    target_unit_code="V",
+                    reading_mode="instantaneous",
+                    dedup_policy="latest_wins",
+                )
+                db.add(m22_mp)
+                db.flush()
+                db.add(
+                    MeterParameterMapping(
+                        meter_parameter_id=m22_mp.id,
+                        source_id=EXPECTED_SOURCE_ID,
+                        priority=1,
+                        source_measurement=EXPECTED_MEASUREMENT,
+                        source_field=src_field,
+                        source_unit_code="V",
+                        mapping_status="draft",
+                    )
+                )
+            db.commit()
+
+            # Generic legacy 'voltage' constraint proof: two 'voltage' entries on one meter collide.
+            db.add(MeterParameter(meter_id="2", parameter_code="voltage", target_unit_code="V", reading_mode="instantaneous"))
+            db.flush()
+            db.add(MeterParameter(meter_id="2", parameter_code="voltage", target_unit_code="V", reading_mode="instantaneous"))
+            with pytest.raises(IntegrityError):
+                db.flush()
+            db.rollback()
+
+            # Existing Wave 1 and Current scopes must continue to ignore voltage_p2n/voltage_p2p cleanly.
+            w1 = execute_pilot_ingestion(
+                db,
+                mode="persist",
+                scope="wave1",
+                confirm=CONFIRMATION_TOKEN,
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert w1.persistence_result is not None
+            assert w1.persistence_result.counts.canonical_inserted == 3320
+
+            # Clean voltage dry-run selects 1,278 observations (639 P2N + 639 P2P) across 30 clean meters; excludes M22.
+            dry_v = execute_pilot_ingestion(
+                db,
+                mode="dry-run",
+                scope="wave1_voltage",
+                net_new_only=True,
+                expected_net_new_count=1278,
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert dry_v.pilot_records_submitted == 1278
+            assert dry_v.per_parameter_counts == {"voltage_p2n": 639, "voltage_p2p": 639}
+            assert "22" not in dry_v.per_meter_counts
+            assert len(dry_v.per_meter_counts) == 30
+            # Meter 22 has 25 timestamps x 8 CSV fields = 200 rows; all are excluded as unmapped_meter in wave1_voltage.
+            assert dry_v.excluded_reason_counts.get("unmapped_meter", 0) == 200
+            assert dry_v.mapping_resolution_failures == 0
+    finally:
+        engine.dispose()
+
+
+def test_wave1_voltage_all_persists_1278_valid_and_50_m22_invalid_diagnostics_idempotently(
+    tmp_path: Path,
+) -> None:
+    parser = build_arg_parser()
+    args = parser.parse_args(
+        ["--scope", "wave1_voltage_all", "--net-new-only", "--expected-net-new-count", "1328"]
+    )
+    assert args.scope == "wave1_voltage_all"
+    assert args.expected_net_new_count == 1328
+
+    hours_by_meter = {
+        "2": 25, "3": 25, "4": 25, "5": 21, "6": 25, "7": 25,
+        "8": 17, "9": 17, "10": 17, "11": 17, "12": 17, "13": 17, "14": 17, "15": 17,
+        "16": 19, "17": 19, "18": 19, "19": 19, "20": 19,
+        "21": 25, "22": 25, "23": 25, "24": 16, "25": 25, "26": 25, "27": 25,
+        "28": 21, "29": 25, "30": 25, "95": 25, "98": 25,
+    }
+    base_ts = datetime(2026, 12, 20, 8, 0, 0, tzinfo=timezone.utc)
+    rows: list[list[str]] = []
+    for mid, count in hours_by_meter.items():
+        mname = WAVE1_METER_NAMES[mid]
+        for h in range(count):
+            ts = (
+                datetime(2026, 12, 21, 7, 8, 26, tzinfo=timezone.utc)
+                if h == count - 1
+                else base_ts.replace(day=20 + (8 + h) // 24, hour=(8 + h) % 24)
+            )
+            ts_str = ts.isoformat().replace("+00:00", "Z")
+            for field_name in APPROVED_FIELD_TO_PARAMETER:
+                val_str = "50.01" if field_name == "Frequency" else f"{10 + h}.25"
+                rows.append([ts_str, EXPECTED_MEASUREMENT, mid, mname, field_name, val_str, "{}"])
+            vp2n = "154.6886" if mid == "22" else f"{230 + (h % 5)}.1250"
+            vp2p = "289.1763" if mid == "22" else f"{400 + (h % 5)}.4500"
+            rows.append([ts_str, EXPECTED_MEASUREMENT, mid, mname, "VoltageP2NAVG", vp2n, "{}"])
+            rows.append([ts_str, EXPECTED_MEASUREMENT, mid, mname, "VoltageP2PAVG", vp2p, "{}"])
+
+    csv_path = tmp_path / "wave1_voltage_all.csv"
+    json_path = tmp_path / "wave1_voltage_all.json"
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["time_utc", "measurement", "meter_id", "meter_name", "field", "value", "other_tags_json"])
+        writer.writerows(rows)
+    json_path.write_text(
+        json.dumps({"plant_id": "2011", "bucket": EXPECTED_SOURCE_BUCKET, "measurement": EXPECTED_MEASUREMENT}),
+        encoding="utf-8",
+    )
+    csv_sha = compute_file_sha256(csv_path)
+    json_sha = compute_file_sha256(json_path)
+
+    engine = _sqlite_fk_engine()
+    try:
+        with Session(bind=engine, expire_on_commit=False) as db:
+            _seed_wave1_master_data(db)
+            for mid in WAVE1_METER_NAMES:
+                for src_field, p_code in (("VoltageP2NAVG", "voltage_p2n"), ("VoltageP2PAVG", "voltage_p2p")):
+                    v_mp = MeterParameter(
+                        meter_id=mid,
+                        parameter_code=p_code,
+                        target_unit_code="V",
+                        reading_mode="instantaneous",
+                        dedup_policy="latest_wins",
+                    )
+                    db.add(v_mp)
+                    db.flush()
+                    db.add(
+                        MeterParameterMapping(
+                            meter_parameter_id=v_mp.id,
+                            source_id=EXPECTED_SOURCE_ID,
+                            priority=1,
+                            source_measurement=EXPECTED_MEASUREMENT,
+                            source_field=src_field,
+                            source_unit_code="V",
+                            mapping_status="verified",
+                        )
+                    )
+            db.commit()
+
+            # Dry-run selects 1328 = 1278 valid clean + 50 invalid M22 diagnostics
+            dry = execute_pilot_ingestion(
+                db,
+                mode="dry-run",
+                scope="wave1_voltage_all",
+                net_new_only=True,
+                expected_net_new_count=1328,
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert dry.pilot_records_submitted == 1328
+            assert dry.pilot_usable_count == 1278
+            assert dry.pilot_unusable_count == 50
+            assert dry.per_meter_counts["22"] == 50
+            assert dry.per_parameter_counts == {"voltage_p2n": 664, "voltage_p2p": 664}
+            assert dry.fingerprint_collisions == 0
+            assert dry.canonical_key_collisions == 0
+
+            # Persist 1328 rows: 1278 valid + 50 M22 rejected_invalid / quarantined diagnostics
+            res = execute_pilot_ingestion(
+                db,
+                mode="persist",
+                scope="wave1_voltage_all",
+                net_new_only=True,
+                expected_net_new_count=1328,
+                confirm=CONFIRMATION_TOKEN,
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert res.persisted_to_database is True
+            assert res.persistence_result is not None
+            assert res.persistence_result.counts.observations_inserted == 1328
+            assert res.persistence_result.counts.canonical_inserted == 1328
+            assert res.persistence_result.counts.accepted_count == 1278
+            assert res.persistence_result.counts.rejected_count == 50
+            assert res.persistence_result.counts.quarantined_inserted == 50
+
+            m22_samples = db.execute(
+                select(NormalizedSampleModel)
+                .join(MeterParameter, MeterParameter.id == NormalizedSampleModel.meter_parameter_id)
+                .where(
+                    MeterParameter.meter_id == "22",
+                    MeterParameter.parameter_code.in_(("voltage_p2n", "voltage_p2p")),
+                )
+            ).scalars().all()
+            assert len(m22_samples) == 50
+            assert all(s.quality_status == "invalid" for s in m22_samples)
+            assert all(s.is_usable_for_official_kpi is False for s in m22_samples)
+            assert all("SOURCE_MARKED_INVALID" in (s.validation_flags or []) for s in m22_samples)
+
+            # Second net-new dry-run finds 0 new candidates across all 1328 rows (full idempotency)
+            dry2 = execute_pilot_ingestion(
+                db,
+                mode="dry-run",
+                scope="wave1_voltage_all",
+                net_new_only=True,
+                expected_net_new_count=0,
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert dry2.pilot_records_submitted == 0
+            assert dry2.excluded_existing_count == 1328
     finally:
         engine.dispose()

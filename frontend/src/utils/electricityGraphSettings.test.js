@@ -24,18 +24,12 @@ import {
 
 test("ELECTRICITY_GRAPH_PARAMETERS lists all 10 parameters and blocks unavailable selection", () => {
   assert.equal(ELECTRICITY_GRAPH_PARAMETERS.length, 10);
-  assert.equal(AVAILABLE_ELECTRICITY_GRAPH_PARAMETERS.length, 5);
+  assert.equal(AVAILABLE_ELECTRICITY_GRAPH_PARAMETERS.length, 8);
 
-  const unavailableKeys = [
-    "current",
-    "voltage_p2p",
-    "voltage_p2n",
-    "mdi",
-    "peak_hour_consumption",
-  ];
+  const unavailableKeys = ["mdi", "peak_hour_consumption"];
 
   let settings = createDefaultGraphSettings();
-  assert.equal(countSelectedAvailableGraphs(settings), 5);
+  assert.equal(countSelectedAvailableGraphs(settings), 8);
 
   for (const key of unavailableKeys) {
     assert.equal(settings[key].visible, false);
@@ -45,15 +39,21 @@ test("ELECTRICITY_GRAPH_PARAMETERS lists all 10 parameters and blocks unavailabl
     assert.equal(settings[key].thresholdEnabled, false);
   }
 
+  for (const key of ["current", "voltage_p2n", "voltage_p2p"]) {
+    assert.equal(settings[key].visible, true);
+    settings = toggleParameterThreshold(settings, key, true);
+    assert.equal(settings[key].thresholdEnabled, true);
+  }
+
   settings = toggleParameterVisibility(settings, "active_power", false);
   assert.equal(settings.active_power.visible, false);
-  assert.equal(countSelectedAvailableGraphs(settings), 4);
+  assert.equal(countSelectedAvailableGraphs(settings), 7);
 
   settings = toggleAllAvailableGraphs(settings, false);
   assert.equal(countSelectedAvailableGraphs(settings), 0);
 
   settings = toggleAllAvailableGraphs(settings, true);
-  assert.equal(countSelectedAvailableGraphs(settings), 5);
+  assert.equal(countSelectedAvailableGraphs(settings), 8);
   for (const key of unavailableKeys) {
     assert.equal(settings[key].visible, false);
   }
@@ -176,7 +176,7 @@ test("GraphThresholdSelector, ElectricalTrendChart thresholds, and ElectricityPa
         onApply: () => {},
       }),
     );
-    assert.match(closedHtml, /Graphs &amp; Thresholds \(5\/5\)/);
+    assert.match(closedHtml, /Graphs &amp; Thresholds \(8\/8\)/);
     assert.match(closedHtml, /aria-expanded="false"/);
     assert.equal(closedHtml.includes('role="dialog"'), false);
 
@@ -224,8 +224,20 @@ test("GraphThresholdSelector, ElectricalTrendChart thresholds, and ElectricityPa
     assert.match(chartWithThresholdsHtml, /Includes negative values/);
 
     const pageHtml = renderToStaticMarkup(React.createElement(ElectricityPage));
-    assert.match(pageHtml, /Graphs &amp; Thresholds \(5\/5\)/);
+    assert.match(pageHtml, /Graphs &amp; Thresholds \(8\/8\)/);
     assert.match(pageHtml, /Plant 2011 \(ID: 2011\)/);
+
+    let customDraft = cloneGraphSettings(defaultSettings);
+    customDraft = toggleParameterThreshold(customDraft, "current", true);
+    customDraft = updateParameterThresholdInput(customDraft, "current", "lowInput", "10");
+    customDraft = updateParameterThresholdInput(customDraft, "current", "highInput", "180");
+    customDraft = toggleParameterThreshold(customDraft, "voltage_p2n", true);
+    customDraft = updateParameterThresholdInput(customDraft, "voltage_p2n", "lowInput", "210");
+    customDraft = updateParameterThresholdInput(customDraft, "voltage_p2n", "highInput", "250");
+    const customValidation = validateGraphSettingsDraft(customDraft);
+    assert.equal(customValidation.isValid, true);
+    assert.deepEqual(getAppliedThresholds(customDraft, "current"), { low: 10, high: 180 });
+    assert.deepEqual(getAppliedThresholds(customDraft, "voltage_p2n"), { low: 210, high: 250 });
   } finally {
     await vite.close();
   }

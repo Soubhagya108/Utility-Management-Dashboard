@@ -34,6 +34,21 @@ export const PARAMETER_VISUAL_META = Object.freeze({
     color: "#2e8b57",
     axisUnit: "Hz",
   },
+  current: {
+    tone: "cyan",
+    color: "#0f766e",
+    axisUnit: "A",
+  },
+  voltage_p2n: {
+    tone: "blue",
+    color: "#0284c7",
+    axisUnit: "V",
+  },
+  voltage_p2p: {
+    tone: "violet",
+    color: "#9333ea",
+    axisUnit: "V",
+  },
 });
 
 export const HISTORICAL_WINDOW_PRESETS = Object.freeze([

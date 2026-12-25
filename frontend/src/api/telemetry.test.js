@@ -3,6 +3,7 @@ import test from "node:test";
 import { ApiError, buildApiUrl } from "./client.js";
 import {
   APPROVED_PLANT_2011_PARAMETER_CODES,
+  APPROVED_PLANT_2011_PARAMETERS,
   buildHistoricalWindowFromLatest,
   fetchLatestTelemetryReading,
   fetchMultiMeterTelemetrySeries,
@@ -523,4 +524,157 @@ test("createPlantTelemetryController supports historical window defaults, empty 
   });
   assert.equal(fetchedWhenIdle, false);
   assert.equal(idleStates[0].status, "idle");
+});
+
+test("Stage 5 current, voltage_p2n, and voltage_p2p metadata and Meter 22 empty/404 exclusion work distinctly", async () => {
+  assert.deepEqual(APPROVED_PLANT_2011_PARAMETER_CODES, [
+    "active_power",
+    "reactive_power",
+    "apparent_power",
+    "power_factor",
+    "frequency",
+    "current",
+    "voltage_p2n",
+    "voltage_p2p",
+  ]);
+
+  const byCode = Object.fromEntries(
+    APPROVED_PLANT_2011_PARAMETERS.map((item) => [item.parameterCode, item]),
+  );
+  assert.deepEqual(byCode.current, {
+    parameterCode: "current",
+    label: "Current",
+    unitCode: "A",
+    unitSymbol: "A",
+  });
+  assert.deepEqual(byCode.voltage_p2n, {
+    parameterCode: "voltage_p2n",
+    label: "Phase-to-Neutral Voltage",
+    unitCode: "V",
+    unitSymbol: "V",
+  });
+  assert.deepEqual(byCode.voltage_p2p, {
+    parameterCode: "voltage_p2p",
+    label: "Phase-to-Phase Voltage",
+    unitCode: "V",
+    unitSymbol: "V",
+  });
+
+  const seenUrls = [];
+  const customFetch = async (url) => {
+    seenUrls.push(String(url));
+    if (String(url).includes("/meters/22/parameters/voltage_p2n/latest")) {
+      return makeJsonResponse({ detail: "No usable sample found" }, 404);
+    }
+    if (String(url).includes("/parameters/voltage_p2n/series")) {
+      return makeJsonResponse({
+        plant_id: "2011",
+        plant_name: "Plant 2011",
+        parameter_code: "voltage_p2n",
+        parameter_name: "Phase-to-Neutral Voltage",
+        unit_code: "V",
+        unit_symbol: "V",
+        start_time_utc: "2026-12-20T07:08:26Z",
+        end_time_utc: "2026-12-21T07:08:27Z",
+        limit_per_meter: 500,
+        meter_count: 2,
+        meters: [
+          {
+            meter_id: "2",
+            meter_name: "Plant_SSC_1",
+            meter_parameter_id: 201,
+            unit_code: "V",
+            unit_symbol: "V",
+            point_count: 1,
+            has_more: false,
+            points: [
+              makeSamplePoint({
+                meter_id: "2",
+                meter_name: "Plant_SSC_1",
+                parameter_code: "voltage_p2n",
+                parameter_display_name: "Phase-to-Neutral Voltage",
+                unit_code: "V",
+                unit_symbol: "V",
+                value: "238.45",
+              }),
+            ],
+          },
+          {
+            meter_id: "22",
+            meter_name: "Shade_Light",
+            meter_parameter_id: 202,
+            unit_code: "V",
+            unit_symbol: "V",
+            point_count: 0,
+            has_more: false,
+            points: [],
+          },
+        ],
+      });
+    }
+    return makeJsonResponse({
+      plant_id: "2011",
+      plant_name: "Plant 2011",
+      meter_id: "2",
+      meter_name: "Plant_SSC_1",
+      meter_parameter_id: 101,
+      parameter_code: "current",
+      parameter_display_name: "Current",
+      unit_code: "A",
+      unit_symbol: "A",
+      start_time_utc: "2026-12-20T07:08:26Z",
+      end_time_utc: "2026-12-21T07:08:27Z",
+      limit: 500,
+      point_count: 1,
+      has_more: false,
+      points: [
+        makeSamplePoint({
+          meter_id: "2",
+          meter_name: "Plant_SSC_1",
+          parameter_code: "current",
+          parameter_display_name: "Current",
+          unit_code: "A",
+          unit_symbol: "A",
+          value: "128.4",
+        }),
+      ],
+    });
+  };
+
+  const m22Latest = await fetchLatestTelemetryReading({
+    plantId: "2011",
+    meterId: "22",
+    parameterCode: "voltage_p2n",
+    allowNotFound: true,
+    fetchImpl: customFetch,
+  });
+  assert.equal(m22Latest, null);
+
+  const currentSeries = await fetchTelemetryTimeSeries({
+    plantId: "2011",
+    meterId: "2",
+    parameterCode: "current",
+    startTimeUtc: PLANT_2011_HISTORICAL_WINDOW.startTimeUtc,
+    endTimeUtc: PLANT_2011_HISTORICAL_WINDOW.endTimeUtc,
+    fetchImpl: customFetch,
+  });
+  assert.equal(currentSeries.parameterCode, "current");
+  assert.equal(currentSeries.unitSymbol, "A");
+  assert.equal(currentSeries.points[0].value, 128.4);
+
+  const multiVoltage = await fetchMultiMeterTelemetrySeries({
+    plantId: "2011",
+    meterIds: ["2", "22"],
+    parameterCode: "voltage_p2n",
+    startTimeUtc: PLANT_2011_HISTORICAL_WINDOW.startTimeUtc,
+    endTimeUtc: PLANT_2011_HISTORICAL_WINDOW.endTimeUtc,
+    fetchImpl: customFetch,
+  });
+  assert.equal(multiVoltage.parameterCode, "voltage_p2n");
+  assert.equal(multiVoltage.meters[0].unitSymbol, "V");
+  assert.equal(multiVoltage.meters[0].points[0].value, 238.45);
+  assert.deepEqual(multiVoltage.meters[1].points, []);
+  assert.match(seenUrls[0], /\/meters\/22\/parameters\/voltage_p2n\/latest/);
+  assert.match(seenUrls[1], /\/meters\/2\/parameters\/current\/series/);
+  assert.match(seenUrls[2], /meter_ids=2&meter_ids=22/);
 });

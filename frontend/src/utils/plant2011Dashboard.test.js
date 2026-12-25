@@ -240,3 +240,129 @@ test("validateHistoricalWindowSelection enforces historical bounds and rejects c
   assert.match(label.istRange, /IST/);
   assert.equal(UNAVAILABLE_ENGINEERING_ITEMS.length, 4);
 });
+
+test("Stage 5 current, voltage_p2n, and voltage_p2p KPI cards and Meter 22 exclusion preserve backend quality status", () => {
+  const cleanCards = buildPlant2011KpiCards({
+    focusMeterId: "2",
+    mode: "single_meter",
+    seriesByParameter: {
+      current: {
+        unitSymbol: "A",
+        points: [
+          {
+            timestampUtc: "2026-12-21T07:08:26Z",
+            timestampMs: Date.parse("2026-12-21T07:08:26Z"),
+            value: 142.35,
+            qualityStatus: "valid",
+            isUsableForOfficialKpi: true,
+          },
+        ],
+      },
+      voltage_p2n: {
+        unitSymbol: "V",
+        points: [
+          {
+            timestampUtc: "2026-12-21T07:08:26Z",
+            timestampMs: Date.parse("2026-12-21T07:08:26Z"),
+            value: 239.8,
+            qualityStatus: "valid",
+            isUsableForOfficialKpi: true,
+          },
+        ],
+      },
+      voltage_p2p: {
+        unitSymbol: "V",
+        points: [
+          {
+            timestampUtc: "2026-12-21T07:08:26Z",
+            timestampMs: Date.parse("2026-12-21T07:08:26Z"),
+            value: 415.4,
+            qualityStatus: "valid",
+            isUsableForOfficialKpi: true,
+          },
+        ],
+      },
+    },
+  });
+
+  assert.equal(cleanCards.length, 8);
+  const currentCard = cleanCards.find((c) => c.parameterCode === "current");
+  const p2nCard = cleanCards.find((c) => c.parameterCode === "voltage_p2n");
+  const p2pCard = cleanCards.find((c) => c.parameterCode === "voltage_p2p");
+  assert.equal(currentCard.unit, "A");
+  assert.equal(currentCard.latestValue, 142.35);
+  assert.equal(p2nCard.label, "Phase-to-Neutral Voltage");
+  assert.equal(p2nCard.unit, "V");
+  assert.equal(p2nCard.latestValue, 239.8);
+  assert.equal(p2pCard.label, "Phase-to-Phase Voltage");
+  assert.equal(p2pCard.unit, "V");
+  assert.equal(p2pCard.latestValue, 415.4);
+
+  // Meter 22 (Shade_Light): current is usable while excluded invalid voltage points return empty arrays
+  const meter22Cards = buildPlant2011KpiCards({
+    focusMeterId: "22",
+    mode: "single_meter",
+    seriesByParameter: {
+      current: {
+        unitSymbol: "A",
+        points: [
+          {
+            timestampUtc: "2026-12-21T07:08:26Z",
+            timestampMs: Date.parse("2026-12-21T07:08:26Z"),
+            value: 6.12,
+            qualityStatus: "valid",
+            isUsableForOfficialKpi: true,
+          },
+        ],
+      },
+      voltage_p2n: { unitSymbol: "V", points: [] },
+      voltage_p2p: { unitSymbol: "V", points: [] },
+    },
+  });
+  const m22Current = meter22Cards.find((c) => c.parameterCode === "current");
+  const m22P2n = meter22Cards.find((c) => c.parameterCode === "voltage_p2n");
+  const m22P2p = meter22Cards.find((c) => c.parameterCode === "voltage_p2p");
+  assert.equal(m22Current.isAvailable, true);
+  assert.equal(m22Current.latestValue, 6.12);
+  assert.equal(m22P2n.isAvailable, false);
+  assert.equal(m22P2n.latestValue, null);
+  assert.equal(m22P2p.isAvailable, false);
+  assert.equal(m22P2p.latestValue, null);
+
+  const comparison = buildMultiMeterComparisonRows({
+    selectedMeterIds: ["2", "22"],
+    metersById: {
+      2: { meterId: "2", meterName: "Plant_SSC_1" },
+      22: { meterId: "22", meterName: "Shade_Light" },
+    },
+    mode: "multi_meter",
+    seriesByParameter: {
+      voltage_p2n: {
+        meters: [
+          {
+            meterId: "2",
+            unitSymbol: "V",
+            points: [
+              {
+                timestampUtc: "2026-12-21T07:08:26Z",
+                timestampMs: Date.parse("2026-12-21T07:08:26Z"),
+                value: 239.8,
+                qualityStatus: "valid",
+                isUsableForOfficialKpi: true,
+              },
+            ],
+          },
+          {
+            meterId: "22",
+            unitSymbol: "V",
+            points: [],
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(comparison[0].parameters.voltage_p2n.latestValue, 239.8);
+  assert.equal(comparison[0].parameters.voltage_p2n.unit, "V");
+  assert.equal(comparison[1].parameters.voltage_p2n.validCount, 0);
+  assert.equal(comparison[1].parameters.voltage_p2n.latestValue, null);
+});

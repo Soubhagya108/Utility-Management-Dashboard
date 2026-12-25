@@ -821,3 +821,129 @@ def test_postgres_query_service_canonical_filtering_negative_and_multi_meter() -
                 Decimal("-0.0329"),
             ]
             assert [p.value for p in by_mid[m2_id].points] == [Decimal("33.5")]
+
+
+def test_distinct_voltage_p2n_and_p2p_series_and_meter_22_invalid_exclusion() -> None:
+    engine = _sqlite_fk_engine()
+    try:
+        with Session(bind=engine, expire_on_commit=False) as db:
+            unit_v = EngineeringUnit(unit_code="V", display_symbol="V", quantity_type="voltage")
+            p_p2n = MeasurementParameter(
+                parameter_code="voltage_p2n",
+                display_name="Phase-to-Neutral Voltage",
+                utility_type="electricity",
+                default_unit_code="V",
+                value_semantics="instantaneous",
+                min_valid_value=Decimal("0"),
+            )
+            p_p2p = MeasurementParameter(
+                parameter_code="voltage_p2p",
+                display_name="Phase-to-Phase Voltage",
+                utility_type="electricity",
+                default_unit_code="V",
+                value_semantics="instantaneous",
+                min_valid_value=Decimal("0"),
+            )
+            plant = Plant(plant_id="2011", plant_code="2011", plant_name="Plant 2011")
+            src = TelemetrySource(
+                source_id="SRC-PLANT2011-INFLUX-HIST",
+                source_name="Plant 2011 Historical InfluxDB Simulator",
+                source_type="manual",
+                default_timezone="UTC",
+            )
+            m2 = Meter(meter_id="2", meter_name="Plant_SSC_1", utility_type="electricity", scope_type="area", plant_id="2011", include_in_plant_total=False)
+            m22 = Meter(meter_id="22", meter_name="Shade_Light", utility_type="electricity", scope_type="area", plant_id="2011", include_in_plant_total=False)
+            db.add_all([unit_v, p_p2n, p_p2p, plant, src, m2, m22])
+            db.flush()
+
+            mps = {}
+            for mid in ("2", "22"):
+                for fld, code in (("VoltageP2NAVG", "voltage_p2n"), ("VoltageP2PAVG", "voltage_p2p")):
+                    mp = MeterParameter(meter_id=mid, parameter_code=code, target_unit_code="V", reading_mode="instantaneous")
+                    db.add(mp)
+                    db.flush()
+                    db.add(
+                        MeterParameterMapping(
+                            meter_parameter_id=mp.id,
+                            source_id=src.source_id,
+                            priority=1,
+                            source_measurement="ENERGY_DATA/2011",
+                            source_field=fld,
+                            source_data_type="float",
+                            source_unit_code="V",
+                            conversion_factor=Decimal("1"),
+                            conversion_offset=Decimal("0"),
+                            mapping_status="verified",
+                        )
+                    )
+                    mps[(mid, code)] = mp.id
+            db.commit()
+
+            t1 = datetime(2026, 12, 20, 8, 0, 0, tzinfo=timezone.utc)
+            recs = [
+                ProviderRawTelemetryRecord(
+                    meter_parameter_id=mps[("2", "voltage_p2n")],
+                    source_id=src.source_id,
+                    timestamp=t1,
+                    raw_value="233.6911",
+                    source_measurement="ENERGY_DATA/2011",
+                    source_field="VoltageP2NAVG",
+                ),
+                ProviderRawTelemetryRecord(
+                    meter_parameter_id=mps[("2", "voltage_p2p")],
+                    source_id=src.source_id,
+                    timestamp=t1,
+                    raw_value="404.7650",
+                    source_measurement="ENERGY_DATA/2011",
+                    source_field="VoltageP2PAVG",
+                ),
+                # Meter 22 abnormal Y-phase sensing fault explicitly tagged invalid by source policy.
+                ProviderRawTelemetryRecord(
+                    meter_parameter_id=mps[("22", "voltage_p2n")],
+                    source_id=src.source_id,
+                    timestamp=t1,
+                    raw_value="154.6886",
+                    source_measurement="ENERGY_DATA/2011",
+                    source_field="VoltageP2NAVG",
+                    source_quality_status="invalid",
+                ),
+                ProviderRawTelemetryRecord(
+                    meter_parameter_id=mps[("22", "voltage_p2p")],
+                    source_id=src.source_id,
+                    timestamp=t1,
+                    raw_value="289.1763",
+                    source_measurement="ENERGY_DATA/2011",
+                    source_field="VoltageP2PAVG",
+                    source_quality_status="invalid",
+                ),
+            ]
+            res = persist_telemetry_batch(
+                db,
+                metadata=TelemetryJobMetadata(source_id=src.source_id, plant_id="2011"),
+                processing_result=process_raw_telemetry_batch(db, recs),
+                raw_records=recs,
+            )
+            assert res.counts.canonical_inserted == 4
+            assert res.counts.quarantined_inserted == 2
+
+            latest_p2n = get_latest_telemetry_reading(db, plant_id="2011", meter_id="2", parameter_code="voltage_p2n")
+            latest_p2p = get_latest_telemetry_reading(db, plant_id="2011", meter_id="2", parameter_code="voltage_p2p")
+            assert latest_p2n is not None and latest_p2n.value == Decimal("233.69110000")
+            assert latest_p2p is not None and latest_p2p.value == Decimal("404.76500000")
+            assert latest_p2n.parameter_code == "voltage_p2n" and latest_p2p.parameter_code == "voltage_p2p"
+
+            # Abnormal Meter 22 fault readings are preserved in DB but excluded from official KPI queries.
+            assert get_latest_telemetry_reading(db, plant_id="2011", meter_id="22", parameter_code="voltage_p2n") is None
+            assert get_latest_telemetry_reading(db, plant_id="2011", meter_id="22", parameter_code="voltage_p2p") is None
+            multi_p2n = get_multi_meter_telemetry_series(
+                db,
+                plant_id="2011",
+                parameter_code="voltage_p2n",
+                start_time_utc=t1,
+                end_time_utc=t1 + timedelta(hours=1),
+            )
+            by_mid = {m.meter_id: m for m in multi_p2n.meters}
+            assert len(by_mid["2"].points) == 1
+            assert by_mid["22"].points == []
+    finally:
+        engine.dispose()

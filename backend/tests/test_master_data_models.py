@@ -258,6 +258,15 @@ def test_seed_catalogs_cover_electricity_pilot_units_and_bounds() -> None:
     assert params_by_code["frequency"]["min_valid_value"] == Decimal("0")
     assert params_by_code["mdi"]["default_unit_code"] == "unitless"
     assert params_by_code["mdi"]["min_valid_value"] is None
+    assert params_by_code["voltage"]["default_unit_code"] == "V"
+    assert params_by_code["voltage"]["value_semantics"] == "instantaneous"
+    assert params_by_code["voltage"]["min_valid_value"] == Decimal("0")
+    assert params_by_code["voltage_p2n"]["default_unit_code"] == "V"
+    assert params_by_code["voltage_p2n"]["value_semantics"] == "instantaneous"
+    assert params_by_code["voltage_p2n"]["min_valid_value"] == Decimal("0")
+    assert params_by_code["voltage_p2p"]["default_unit_code"] == "V"
+    assert params_by_code["voltage_p2p"]["value_semantics"] == "instantaneous"
+    assert params_by_code["voltage_p2p"]["min_valid_value"] == Decimal("0")
 
 
 def test_postgresql_master_data_schema_and_constraints_when_configured() -> None:

@@ -59,6 +59,24 @@ export const APPROVED_PLANT_2011_PARAMETERS = Object.freeze([
     unitCode: "Hz",
     unitSymbol: "Hz",
   },
+  {
+    parameterCode: "current",
+    label: "Current",
+    unitCode: "A",
+    unitSymbol: "A",
+  },
+  {
+    parameterCode: "voltage_p2n",
+    label: "Phase-to-Neutral Voltage",
+    unitCode: "V",
+    unitSymbol: "V",
+  },
+  {
+    parameterCode: "voltage_p2p",
+    label: "Phase-to-Phase Voltage",
+    unitCode: "V",
+    unitSymbol: "V",
+  },
 ]);
 
 export const APPROVED_PLANT_2011_PARAMETER_CODES = Object.freeze(

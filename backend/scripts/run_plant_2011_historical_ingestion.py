@@ -163,16 +163,30 @@ APPROVED_PARAMETER_EXPECTED_COUNTS: dict[str, int] = {
 CURRENT_FIELD_TO_PARAMETER: dict[str, str] = {
     "CurrentAVG": "current",
 }
+VOLTAGE_EXCLUDED_METER_IDS: frozenset[str] = frozenset({"22"})
+VOLTAGE_CLEAN_METER_NAMES: dict[str, str] = {
+    mid: mname
+    for mid, mname in WAVE1_METER_NAMES.items()
+    if mid not in VOLTAGE_EXCLUDED_METER_IDS
+}
+VOLTAGE_FIELD_TO_PARAMETER: dict[str, str] = {
+    "VoltageP2NAVG": "voltage_p2n",
+    "VoltageP2PAVG": "voltage_p2p",
+}
 EXPECTED_PILOT_OBSERVATION_COUNT = 470
 EXPECTED_WAVE1_OBSERVATION_COUNT = 3320
 EXPECTED_WAVE1_CURRENT_OBSERVATION_COUNT = 664
+EXPECTED_WAVE1_VOLTAGE_CLEAN_OBSERVATION_COUNT = 1278
+EXPECTED_WAVE1_VOLTAGE_ALL_OBSERVATION_COUNT = 1328
 
-IngestionScope = Literal["pilot", "wave1", "wave1_current"]
+IngestionScope = Literal["pilot", "wave1", "wave1_current", "wave1_voltage", "wave1_voltage_all"]
 
 _SCOPE_EXPECTED_COUNTS: dict[str, int] = {
     "pilot": EXPECTED_PILOT_OBSERVATION_COUNT,
     "wave1": EXPECTED_WAVE1_OBSERVATION_COUNT,
     "wave1_current": EXPECTED_WAVE1_CURRENT_OBSERVATION_COUNT,
+    "wave1_voltage": EXPECTED_WAVE1_VOLTAGE_CLEAN_OBSERVATION_COUNT,
+    "wave1_voltage_all": EXPECTED_WAVE1_VOLTAGE_ALL_OBSERVATION_COUNT,
 }
 
 
@@ -180,10 +194,12 @@ def resolve_scope_meters(scope: IngestionScope) -> dict[str, str]:
     """Return the approved `(meter_id -> meter_name)` dictionary for a controlled scope."""
     if scope == "pilot":
         return dict(APPROVED_METER_NAMES)
-    if scope in ("wave1", "wave1_current"):
+    if scope in ("wave1", "wave1_current", "wave1_voltage_all"):
         return dict(WAVE1_METER_NAMES)
+    if scope == "wave1_voltage":
+        return dict(VOLTAGE_CLEAN_METER_NAMES)
     raise RunnerPreflightError(
-        f"Unsupported scope '{scope}'. Expected 'pilot', 'wave1', or 'wave1_current'."
+        f"Unsupported scope '{scope}'. Expected 'pilot', 'wave1', 'wave1_current', 'wave1_voltage', or 'wave1_voltage_all'."
     )
 
 
@@ -193,9 +209,18 @@ def resolve_scope_fields(scope: IngestionScope) -> dict[str, str]:
         return dict(APPROVED_FIELD_TO_PARAMETER)
     if scope == "wave1_current":
         return dict(CURRENT_FIELD_TO_PARAMETER)
+    if scope in ("wave1_voltage", "wave1_voltage_all"):
+        return dict(VOLTAGE_FIELD_TO_PARAMETER)
     raise RunnerPreflightError(
-        f"Unsupported scope '{scope}'. Expected 'pilot', 'wave1', or 'wave1_current'."
+        f"Unsupported scope '{scope}'. Expected 'pilot', 'wave1', 'wave1_current', 'wave1_voltage', or 'wave1_voltage_all'."
     )
+
+
+def resolve_scope_diagnostic_invalid_meters(scope: IngestionScope) -> frozenset[str]:
+    """Return meter IDs whose readings must be flagged ``source_quality_status='invalid'``."""
+    if scope == "wave1_voltage_all":
+        return VOLTAGE_EXCLUDED_METER_IDS
+    return frozenset()
 
 _PERSISTENCE_TABLES: tuple[str, ...] = (
     "telemetry_ingestion_jobs",
@@ -844,6 +869,17 @@ def execute_pilot_ingestion(
                     f"Unexpected out-of-scope source_field '{rec.source_field}' in batch."
                 )
 
+        diagnostic_invalid_mids = resolve_scope_diagnostic_invalid_meters(scope)
+        if diagnostic_invalid_mids:
+            raw_records = [
+                (
+                    rec.model_copy(update={"source_quality_status": "invalid"})
+                    if db_check.mp_id_to_meter_id[rec.meter_parameter_id] in diagnostic_invalid_mids
+                    else rec
+                )
+                for rec in raw_records
+            ]
+
         duplicate_rows_count += len(batch.duplicate_observations)
         pilot_genuine_q, batch_excluded = _split_quarantined_for_pilot_policy(
             batch.quarantined_records,
@@ -1068,11 +1104,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--scope",
-        choices=("pilot", "wave1", "wave1_current"),
+        choices=("pilot", "wave1", "wave1_current", "wave1_voltage", "wave1_voltage_all"),
         default="pilot",
         help=(
             "Meter/parameter scope to ingest or validate: 4-meter 'pilot', "
-            "31-meter 'wave1', or 31-meter 'wave1_current' (default: pilot)."
+            "31-meter 'wave1', 31-meter 'wave1_current', 30-clean-meter "
+            "'wave1_voltage', or 31-meter 'wave1_voltage_all' (marks meter 22 "
+            "as source_quality_status='invalid' diagnostics) (default: pilot)."
         ),
     )
     parser.add_argument(

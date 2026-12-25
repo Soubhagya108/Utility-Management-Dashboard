@@ -42,6 +42,9 @@ test("React SSR renders Plant 2011 ElectricityPage, KPI stats, negative-domain c
     assert.match(pageHtml, /Apparent Power/);
     assert.match(pageHtml, /Power Factor/);
     assert.match(pageHtml, /Frequency/);
+    assert.match(pageHtml, /Current/);
+    assert.match(pageHtml, /Phase-to-Neutral Voltage/);
+    assert.match(pageHtml, /Phase-to-Phase Voltage/);
     assert.match(pageHtml, /Loading Plant 2011 meters/);
     assert.match(pageHtml, /Pending engineering validation/);
     assert.equal(pageHtml.includes("Chakan"), false);
@@ -102,6 +105,39 @@ test("React SSR renders Plant 2011 ElectricityPage, KPI stats, negative-domain c
     assert.match(kpiHtml, /Avg/);
     assert.match(kpiHtml, /Max/);
     assert.match(kpiHtml, /Min/);
+
+    const currentChartHtml = renderToStaticMarkup(
+      React.createElement(ElectricalTrendChart, {
+        title: "Current",
+        unit: "A",
+        parameterCode: "current",
+        seriesList: [
+          {
+            seriesKey: "meter_2",
+            meterId: "2",
+            label: "#2 Plant_SSC_1",
+            color: "#0f766e",
+            points: [
+              { timestampUtc: "2026-12-20T08:00:00Z", value: 125.4, qualityStatus: "valid" },
+            ],
+          },
+        ],
+      }),
+    );
+    assert.match(currentChartHtml, /Current/);
+    assert.match(currentChartHtml, /#2 Plant_SSC_1/);
+
+    const m22EmptyVoltageHtml = renderToStaticMarkup(
+      React.createElement(ElectricalTrendChart, {
+        title: "Phase-to-Neutral Voltage",
+        unit: "V",
+        parameterCode: "voltage_p2n",
+        seriesList: [],
+        emptyMessage: "No usable Phase-to-Neutral Voltage readings returned for Meter #22 Shade_Light.",
+      }),
+    );
+    assert.match(m22EmptyVoltageHtml, /Phase-to-Neutral Voltage/);
+    assert.match(m22EmptyVoltageHtml, /No usable Phase-to-Neutral Voltage readings returned/);
   } finally {
     await vite.close();
   }

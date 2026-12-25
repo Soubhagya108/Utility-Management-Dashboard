@@ -54,6 +54,9 @@ const PARAMETER_ICONS = {
   apparent_power: Gauge,
   power_factor: SlidersHorizontal,
   frequency: Waves,
+  current: Activity,
+  voltage_p2n: Gauge,
+  voltage_p2p: Zap,
 };
 
 function buildChartSeriesForParameter({
@@ -921,7 +924,9 @@ function ElectricityPage({ plantId: propPlantId } = {}) {
         <div className="electricity-section-heading trends-toolbar-heading">
           <div>
             <p className="electricity-kicker">HISTORICAL TELEMETRY TRENDS · CONFIGURABLE VIEW</p>
-            <h2 id="trends-title">Power, power factor &amp; frequency curves</h2>
+            <h2 id="trends-title">
+              Power, current, voltage, power factor &amp; frequency curves
+            </h2>
             <p className="panel-description">
               Chronological observations from PostgreSQL. Missing outage hours remain
               broken lines without interpolation, and Y-axes automatically scale below zero

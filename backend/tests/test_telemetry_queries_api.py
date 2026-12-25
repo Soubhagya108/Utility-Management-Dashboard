@@ -919,3 +919,116 @@ def test_postgresql_telemetry_api_end_to_end_isolated() -> None:
             )
             clean.commit()
         pg_engine.dispose()
+
+
+def test_distinct_voltage_p2n_and_p2p_endpoints_preserve_identity_and_exclude_meter_22() -> None:
+    engine = _sqlite_fk_engine()
+    try:
+        with _test_client_for_engine(engine) as (client, SessionLocal):
+            with SessionLocal() as db:
+                unit_v = EngineeringUnit(unit_code="V", display_symbol="V", quantity_type="voltage")
+                p_p2n = MeasurementParameter(
+                    parameter_code="voltage_p2n",
+                    display_name="Phase-to-Neutral Voltage",
+                    utility_type="electricity",
+                    default_unit_code="V",
+                    value_semantics="instantaneous",
+                    min_valid_value=Decimal("0"),
+                )
+                p_p2p = MeasurementParameter(
+                    parameter_code="voltage_p2p",
+                    display_name="Phase-to-Phase Voltage",
+                    utility_type="electricity",
+                    default_unit_code="V",
+                    value_semantics="instantaneous",
+                    min_valid_value=Decimal("0"),
+                )
+                plant = Plant(plant_id="2011", plant_code="2011", plant_name="Plant 2011")
+                src = TelemetrySource(
+                    source_id="SRC-PLANT2011-INFLUX-HIST",
+                    source_name="Plant 2011 Historical InfluxDB Simulator",
+                    source_type="manual",
+                    default_timezone="UTC",
+                )
+                m2 = Meter(meter_id="2", meter_name="Plant_SSC_1", utility_type="electricity", scope_type="area", plant_id="2011", include_in_plant_total=False)
+                m22 = Meter(meter_id="22", meter_name="Shade_Light", utility_type="electricity", scope_type="area", plant_id="2011", include_in_plant_total=False)
+                db.add_all([unit_v, p_p2n, p_p2p, plant, src, m2, m22])
+                db.flush()
+
+                mps = {}
+                for mid in ("2", "22"):
+                    for fld, code in (("VoltageP2NAVG", "voltage_p2n"), ("VoltageP2PAVG", "voltage_p2p")):
+                        mp = MeterParameter(meter_id=mid, parameter_code=code, target_unit_code="V", reading_mode="instantaneous")
+                        db.add(mp)
+                        db.flush()
+                        db.add(
+                            MeterParameterMapping(
+                                meter_parameter_id=mp.id,
+                                source_id=src.source_id,
+                                priority=1,
+                                source_measurement="ENERGY_DATA/2011",
+                                source_field=fld,
+                                source_data_type="float",
+                                source_unit_code="V",
+                                mapping_status="verified",
+                            )
+                        )
+                        mps[(mid, code)] = mp.id
+                db.commit()
+
+                t1 = datetime(2026, 12, 20, 8, 0, 0, tzinfo=timezone.utc)
+                recs = [
+                    ProviderRawTelemetryRecord(
+                        meter_parameter_id=mps[("2", "voltage_p2n")],
+                        source_id=src.source_id,
+                        timestamp=t1,
+                        raw_value="235.1200",
+                        source_measurement="ENERGY_DATA/2011",
+                        source_field="VoltageP2NAVG",
+                    ),
+                    ProviderRawTelemetryRecord(
+                        meter_parameter_id=mps[("2", "voltage_p2p")],
+                        source_id=src.source_id,
+                        timestamp=t1,
+                        raw_value="407.2400",
+                        source_measurement="ENERGY_DATA/2011",
+                        source_field="VoltageP2PAVG",
+                    ),
+                    ProviderRawTelemetryRecord(
+                        meter_parameter_id=mps[("22", "voltage_p2n")],
+                        source_id=src.source_id,
+                        timestamp=t1,
+                        raw_value="154.6886",
+                        source_measurement="ENERGY_DATA/2011",
+                        source_field="VoltageP2NAVG",
+                        source_quality_status="invalid",
+                    ),
+                ]
+                persist_telemetry_batch(
+                    db,
+                    metadata=TelemetryJobMetadata(source_id=src.source_id, plant_id="2011"),
+                    processing_result=process_raw_telemetry_batch(db, recs),
+                    raw_records=recs,
+                )
+
+            r_p2n = client.get("/api/v1/telemetry/plants/2011/meters/2/parameters/voltage_p2n/latest")
+            r_p2p = client.get("/api/v1/telemetry/plants/2011/meters/2/parameters/voltage_p2p/latest")
+            assert r_p2n.status_code == 200 and r_p2p.status_code == 200
+            assert r_p2n.json()["parameter_code"] == "voltage_p2n"
+            assert Decimal(r_p2n.json()["value"]) == Decimal("235.12000000")
+            assert r_p2n.json()["unit_code"] == "V"
+            assert r_p2p.json()["parameter_code"] == "voltage_p2p"
+            assert Decimal(r_p2p.json()["value"]) == Decimal("407.24000000")
+            assert r_p2p.json()["unit_code"] == "V"
+
+            # Abnormal Meter 22 invalid fault reading returns 404 for official KPI latest and empty series.
+            r_m22_latest = client.get("/api/v1/telemetry/plants/2011/meters/22/parameters/voltage_p2n/latest")
+            assert r_m22_latest.status_code == 404
+            r_m22_series = client.get(
+                "/api/v1/telemetry/plants/2011/meters/22/parameters/voltage_p2n/series",
+                params={"start_time_utc": t1.isoformat(), "end_time_utc": (t1 + timedelta(hours=1)).isoformat()},
+            )
+            assert r_m22_series.status_code == 200
+            assert r_m22_series.json()["points"] == []
+    finally:
+        engine.dispose()
