@@ -14,11 +14,13 @@ test("React SSR renders Plant 2011 ElectricityPage, KPI stats, negative-domain c
   try {
     const [
       { default: ElectricityPage },
+      { default: DashboardPage },
       { default: ElectricalTrendChart },
       { default: KpiCard },
       { default: PlantSelectionProvider },
     ] = await Promise.all([
       vite.ssrLoadModule("/src/pages/ElectricityPage.jsx"),
+      vite.ssrLoadModule("/src/pages/DashboardPage.jsx"),
       vite.ssrLoadModule("/src/components/charts/ElectricalTrendChart.jsx"),
       vite.ssrLoadModule("/src/components/cards/KpiCard.jsx"),
       vite.ssrLoadModule("/src/context/PlantSelectionProvider.jsx"),
@@ -33,10 +35,27 @@ test("React SSR renders Plant 2011 ElectricityPage, KPI stats, negative-domain c
     );
     assert.match(sharedContextHtml, /Plant 3055 \(ID: 3055\)/);
 
+    const overviewHtml = renderToStaticMarkup(
+      React.createElement(
+        PlantSelectionProvider,
+        { enabled: false, initialPlantId: "2011" },
+        React.createElement(DashboardPage),
+      ),
+    );
+    assert.equal(
+      overviewHtml.includes("Cumulative energy consumption &amp; interval ledger"),
+      false,
+    );
+
     const pageHtml = renderToStaticMarkup(React.createElement(ElectricityPage));
     assert.match(pageHtml, /Plant 2011 \(ID: 2011\)/);
     assert.match(pageHtml, /2026-12-20T07:08:26Z/);
     assert.match(pageHtml, /2026-12-21T07:08:27Z/);
+    assert.match(pageHtml, /Cumulative energy consumption &amp; interval ledger/);
+    assert.match(pageHtml, /Archive full span \(23h 08m\)/);
+    assert.match(pageHtml, /Historical observed coverage · 23h 08m 26s \(Not a full calendar day\)/);
+    assert.match(pageHtml, /2026-12-20T08:00:00Z to 2026-12-21T07:08:26Z/);
+    assert.match(pageHtml, /Standard intervals only \(unavailable · NULL cadence\)/);
     assert.match(pageHtml, /Active Power/);
     assert.match(pageHtml, /Reactive Power/);
     assert.match(pageHtml, /Apparent Power/);

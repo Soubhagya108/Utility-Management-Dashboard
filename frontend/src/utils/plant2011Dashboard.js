@@ -86,10 +86,10 @@ export const UNAVAILABLE_ENGINEERING_ITEMS = Object.freeze([
       "All 31 clean meters keep include_in_plant_total=false with parent_meter_id=null; summations across meters are suppressed.",
   },
   {
-    title: "Energy consumption (kWh / kVAh)",
-    status: "Unavailable — cumulative register policy pending",
+    title: "Apparent energy (kVAh) & shift consumption",
+    status: "Unavailable — shift & kVAh policy pending",
     detail:
-      "Approved Wave 1 telemetry covers instantaneous power, power factor, and frequency only; kW readings are never integrated into kWh.",
+      "Per-meter kWh is available via cumulative register intervals above; kVAh integration, \"7 to 7\" shift boundaries, and rollover wrapping remain deferred.",
   },
   {
     title: "MDI & contract demand utilization",

@@ -154,12 +154,14 @@ export function createPlantTelemetryController({
   }
 
   async function run({
-    plantId = PLANT_2011_ID,
+    plantId,
+    utilityType = "electricity",
     meterIds,
-    parameterCodes = APPROVED_PLANT_2011_PARAMETER_CODES,
+    parameterCodes,
     startTimeUtc,
     endTimeUtc,
     resolveWindowFromLatest = false,
+    allowElectricityArchiveFallback,
     limit,
     enabled = true,
     baseUrl,
@@ -171,9 +173,21 @@ export function createPlantTelemetryController({
     }
 
     const requestId = ++latestRequestId;
-    const cleanPlantId = typeof plantId === "string" ? plantId.trim() : "";
+    const isElectricity = utilityType === "electricity";
+    const rawPlantId = plantId === undefined ? (isElectricity ? PLANT_2011_ID : "") : plantId;
+    const cleanPlantId = typeof rawPlantId === "string" ? rawPlantId.trim() : "";
     const normalizedMeterIds = normalizeIdList(meterIds);
-    const normalizedParamCodes = normalizeIdList(parameterCodes);
+    const rawParamCodes =
+      parameterCodes === undefined
+        ? isElectricity
+          ? APPROVED_PLANT_2011_PARAMETER_CODES
+          : []
+        : parameterCodes;
+    const normalizedParamCodes = normalizeIdList(rawParamCodes);
+    const canUseArchiveFallback =
+      typeof allowElectricityArchiveFallback === "boolean"
+        ? allowElectricityArchiveFallback
+        : isElectricity;
 
     if (
       !enabled ||
@@ -199,18 +213,33 @@ export function createPlantTelemetryController({
     });
 
     try {
-      let effectiveStart =
+      const cleanStart =
         typeof startTimeUtc === "string" && startTimeUtc.trim()
           ? startTimeUtc.trim()
-          : PLANT_2011_HISTORICAL_WINDOW.startTimeUtc;
-      let effectiveEnd =
+          : "";
+      const cleanEnd =
         typeof endTimeUtc === "string" && endTimeUtc.trim()
           ? endTimeUtc.trim()
-          : PLANT_2011_HISTORICAL_WINDOW.endTimeUtc;
-      let windowOrigin =
-        startTimeUtc && endTimeUtc ? "explicit" : "historical_default";
+          : "";
+      const hasExplicitWindow = Boolean(cleanStart && cleanEnd);
 
-      if (resolveWindowFromLatest && !startTimeUtc && !endTimeUtc) {
+      let effectiveStart = hasExplicitWindow
+        ? cleanStart
+        : canUseArchiveFallback
+          ? PLANT_2011_HISTORICAL_WINDOW.startTimeUtc
+          : "";
+      let effectiveEnd = hasExplicitWindow
+        ? cleanEnd
+        : canUseArchiveFallback
+          ? PLANT_2011_HISTORICAL_WINDOW.endTimeUtc
+          : "";
+      let windowOrigin = hasExplicitWindow
+        ? "explicit"
+        : canUseArchiveFallback
+          ? "historical_default"
+          : "unresolved";
+
+      if (resolveWindowFromLatest && !hasExplicitWindow) {
         const latestSample = await loadLatestReading({
           plantId: cleanPlantId,
           meterId: normalizedMeterIds[0],
@@ -229,6 +258,15 @@ export function createPlantTelemetryController({
           effectiveEnd = anchored.endTimeUtc;
           windowOrigin = "latest_anchored_24h";
         }
+      }
+
+      if (!effectiveStart || !effectiveEnd) {
+        onStateChange({
+          status: "empty",
+          data: null,
+          error: null,
+        });
+        return null;
       }
 
       const isMultiMeter = normalizedMeterIds.length > 1;
@@ -384,26 +422,41 @@ export function usePlantMeters({
 }
 
 /**
- * React hook retrieving persisted historical Plant 2011 telemetry for selected meter(s) and parameters.
+ * React hook retrieving persisted historical telemetry for selected meter(s) and parameters.
+ * Preserves Plant 2011 Electricity archive defaults when utilityType === "electricity",
+ * while preventing non-Electricity utilities (e.g. "water") from inheriting Electricity
+ * parameters or archive date fallbacks unless explicitly opted in.
  */
 export function usePlantTelemetry({
-  plantId = PLANT_2011_ID,
+  plantId,
+  utilityType = "electricity",
   meterIds,
-  parameterCodes = APPROVED_PLANT_2011_PARAMETER_CODES,
+  parameterCodes,
   startTimeUtc,
   endTimeUtc,
   resolveWindowFromLatest = false,
+  allowElectricityArchiveFallback,
   limit,
   enabled = true,
   baseUrl,
   fetchImpl,
 } = {}) {
+  const isElectricity = utilityType === "electricity";
+  const effectivePlantId =
+    plantId === undefined ? (isElectricity ? PLANT_2011_ID : "") : plantId;
+  const effectiveParamCodes =
+    parameterCodes === undefined
+      ? isElectricity
+        ? APPROVED_PLANT_2011_PARAMETER_CODES
+        : []
+      : parameterCodes;
+
   const meterIdsKey = normalizeIdList(meterIds).join(",");
-  const paramCodesKey = normalizeIdList(parameterCodes).join(",");
+  const paramCodesKey = normalizeIdList(effectiveParamCodes).join(",");
 
   const [state, setState] = useState(() => ({
     status:
-      enabled && plantId && meterIdsKey && paramCodesKey ? "loading" : "idle",
+      enabled && effectivePlantId && meterIdsKey && paramCodesKey ? "loading" : "idle",
     data: null,
     error: null,
   }));
@@ -417,12 +470,14 @@ export function usePlantTelemetry({
     });
 
     controller.run({
-      plantId,
+      plantId: effectivePlantId,
+      utilityType,
       meterIds: normalizedMeters,
       parameterCodes: normalizedParams,
       startTimeUtc,
       endTimeUtc,
       resolveWindowFromLatest,
+      allowElectricityArchiveFallback,
       limit,
       enabled,
       baseUrl,
@@ -433,12 +488,14 @@ export function usePlantTelemetry({
       controller.abort();
     };
   }, [
-    plantId,
+    effectivePlantId,
+    utilityType,
     meterIdsKey,
     paramCodesKey,
     startTimeUtc,
     endTimeUtc,
     resolveWindowFromLatest,
+    allowElectricityArchiveFallback,
     limit,
     enabled,
     baseUrl,

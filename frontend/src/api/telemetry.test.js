@@ -5,10 +5,16 @@ import {
   APPROVED_PLANT_2011_PARAMETER_CODES,
   APPROVED_PLANT_2011_PARAMETERS,
   buildHistoricalWindowFromLatest,
+  CUMULATIVE_ENERGY_PARAMETER_CODE,
+  DEFAULT_CUMULATIVE_LEDGER_LIMIT,
+  fetchCumulativeIntervals,
   fetchLatestTelemetryReading,
+  fetchMeterPeriodConsumption,
+  fetchMultiMeterPeriodConsumption,
   fetchMultiMeterTelemetrySeries,
   fetchPlantMeters,
   fetchTelemetryTimeSeries,
+  PLANT_2011_CUMULATIVE_ARCHIVE_SPAN,
   PLANT_2011_HISTORICAL_WINDOW,
   summarizeTelemetrySeries,
 } from "./telemetry.js";
@@ -677,4 +683,613 @@ test("Stage 5 current, voltage_p2n, and voltage_p2p metadata and Meter 22 empty/
   assert.match(seenUrls[0], /\/meters\/22\/parameters\/voltage_p2n\/latest/);
   assert.match(seenUrls[1], /\/meters\/2\/parameters\/current\/series/);
   assert.match(seenUrls[2], /meter_ids=2&meter_ids=22/);
+});
+
+test("fetchMeterPeriodConsumption and fetchMultiMeterPeriodConsumption preserve E1/E2 semantics, null vs 0, and SLD blocks", async () => {
+  const seenUrls = [];
+  const fakeFetch = async (url) => {
+    seenUrls.push(String(url));
+    if (String(url).includes("/meters/2/parameters/energy_consumption/consumption")) {
+      return makeJsonResponse({
+        plant_id: "2011",
+        plant_name: "Plant 2011",
+        timezone: "Asia/Kolkata",
+        parameter_code: "energy_consumption",
+        parameter_display_name: "Energy Consumption",
+        unit_code: "kWh",
+        unit_symbol: "kWh",
+        meter_id: "2",
+        meter_name: "Plant_SSC_1",
+        meter_parameter_id: 249,
+        period_type: "custom",
+        boundary_mode: "strict",
+        period_anchor_source: "custom_utc_bounds",
+        reference_date_local: null,
+        requested_start_utc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.startTimeUtc,
+        requested_end_utc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.endTimeUtc,
+        requested_start_local: "2026-12-20T13:30:00+05:30",
+        requested_end_local: "2026-12-21T12:38:26+05:30",
+        expected_seconds: 83306,
+        status: "complete",
+        consumption_kwh: "0.00000000",
+        actual_start_utc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.startTimeUtc,
+        actual_end_utc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.endTimeUtc,
+        covered_seconds: 83306,
+        coverage_ratio: "1.0000",
+        cadence_status: "unconfigured",
+        is_continuous_verified: false,
+        has_gap_intervals: true,
+        gap_interval_count: 1,
+        gap_seconds_total: 18000,
+        quality_warnings: [
+          "EXPECTED_INTERVAL_UNCONFIGURED",
+          "PERIOD_CONTAINS_COMMUNICATION_GAPS",
+        ],
+        diagnostic_code: "PERIOD_CONTAINS_COMMUNICATION_GAPS",
+        reason: "Unobserved outage gap inside period.",
+      });
+    }
+    return makeJsonResponse({
+      plant_id: "2011",
+      plant_name: "Plant 2011",
+      timezone: "Asia/Kolkata",
+      parameter_code: "energy_consumption",
+      parameter_display_name: "Energy Consumption",
+      period_type: "yesterday",
+      boundary_mode: "observed_span",
+      period_anchor_source: "explicit_reference_date",
+      reference_date_local: "2026-12-21",
+      requested_start_utc: "2026-12-19T18:30:00Z",
+      requested_end_utc: "2026-12-20T18:30:00Z",
+      requested_start_local: "2026-12-20T00:00:00+05:30",
+      requested_end_local: "2026-12-21T00:00:00+05:30",
+      expected_seconds: 86400,
+      requested_meter_ids: ["2", "22"],
+      plant_total_kwh: null,
+      plant_total_status: "blocked_pending_sld",
+      plant_total_reason: "Blocked pending SLD topology.",
+      selected_meters_total_kwh: null,
+      selected_meters_total_status: "unavailable",
+      selected_meters_is_continuous_verified: false,
+      selected_meters_has_gap_intervals: false,
+      selected_meters_hierarchy_verified: false,
+      selected_meters_quality_warnings: ["UNVERIFIED_HIERARCHY_NO_SLD_DEDUPLICATION"],
+      selected_meters_total_note: "Arithmetic sum without SLD deduplication.",
+      requested_meter_count: 2,
+      complete_count: 0,
+      partial_count: 1,
+      unavailable_count: 1,
+      meters: [
+        {
+          meter_id: "2",
+          meter_name: "Plant_SSC_1",
+          status: "partial",
+          consumption_kwh: "932.00000000",
+          coverage_ratio: "0.4167",
+          is_continuous_verified: false,
+          diagnostic_code: "OBSERVED_SPAN_PARTIAL",
+          reason: "Partial coverage.",
+        },
+        {
+          meter_id: "22",
+          meter_name: "Shade_Light",
+          status: "unavailable",
+          consumption_kwh: null,
+          coverage_ratio: "0.0000",
+          is_continuous_verified: false,
+          diagnostic_code: "METER_PARAMETER_NOT_CONFIGURED",
+          reason: "Not configured.",
+        },
+      ],
+    });
+  };
+
+  assert.equal(APPROVED_PLANT_2011_PARAMETER_CODES.includes(CUMULATIVE_ENERGY_PARAMETER_CODE), false);
+
+  const single = await fetchMeterPeriodConsumption({
+    plantId: "2011",
+    meterId: "2",
+    periodType: "custom",
+    startTimeUtc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.startTimeUtc,
+    endTimeUtc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.endTimeUtc,
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(single.consumptionValue, 0);
+  assert.equal(single.consumptionKwh, 0);
+  assert.equal(single.status, "complete");
+  assert.equal(single.isContinuousVerified, false);
+  assert.equal(single.hasGapIntervals, true);
+
+  const multi = await fetchMultiMeterPeriodConsumption({
+    plantId: "2011",
+    meterIds: ["2", "22", "2"],
+    periodType: "yesterday",
+    boundaryMode: "observed_span",
+    referenceDateLocal: "2026-12-21",
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(multi.plantTotalValue, null);
+  assert.equal(multi.plantTotalKwh, null);
+  assert.equal(multi.plantTotalStatus, "blocked_pending_sld");
+  assert.equal(multi.selectedMetersTotalValue, null);
+  assert.equal(multi.selectedMetersTotalKwh, null);
+  assert.equal(multi.selectedMetersTotalStatus, "unavailable");
+  assert.equal(multi.meters[0].consumptionValue, 932);
+  assert.equal(multi.meters[0].consumptionKwh, 932);
+  assert.equal(multi.meters[1].consumptionValue, null);
+  assert.equal(multi.meters[1].consumptionKwh, null);
+  assert.match(seenUrls[1], /meter_ids=2&meter_ids=22/);
+  assert.match(seenUrls[1], /reference_date_local=2026-12-21/);
+
+  await assert.rejects(
+    () =>
+      fetchMultiMeterPeriodConsumption({
+        plantId: "2011",
+        meterIds: [],
+        periodType: "yesterday",
+        referenceDateLocal: "2026-12-21",
+        fetchImpl: fakeFetch,
+      }),
+    /at least one meter ID/i,
+  );
+});
+
+test("fetchCumulativeIntervals enforces default 100-row cursor pagination, statuses, and 422 validation errors", async () => {
+  const seenUrls = [];
+  const fakeFetch = async (url) => {
+    seenUrls.push(String(url));
+    if (String(url).includes("standard_intervals_only=true")) {
+      return makeJsonResponse(
+        {
+          detail:
+            "EXPECTED_INTERVAL_UNCONFIGURED: standard_intervals_only=true is unsupported.",
+        },
+        422,
+      );
+    }
+    return makeJsonResponse({
+      plant_id: "2011",
+      plant_name: "Plant 2011",
+      timezone: "Asia/Kolkata",
+      meter_id: "24",
+      meter_name: "MBL",
+      meter_parameter_id: 266,
+      parameter_code: "energy_consumption",
+      parameter_display_name: "Energy Consumption",
+      unit_code: "kWh",
+      unit_symbol: "kWh",
+      start_time_utc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.startTimeUtc,
+      end_time_utc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.ledgerEndTimeUtc,
+      expected_interval_seconds: null,
+      cadence_status: "unconfigured",
+      standard_interval_filtering_supported: false,
+      observed_durations_seconds: [506, 3600, 36000],
+      standard_intervals_only: false,
+      calculation_statuses: ["computed", "gap_computed"],
+      pagination_mode: "keyset_cursor",
+      limit: DEFAULT_CUMULATIVE_LEDGER_LIMIT,
+      returned_count: 1,
+      has_more: true,
+      next_cursor: "cur-page-2",
+      quality_warnings: ["EXPECTED_INTERVAL_UNCONFIGURED"],
+      peak_standard_interval_delta: null,
+      peak_standard_interval_end_utc: null,
+      intervals: [
+        {
+          interval_id: 501,
+          meter_id: "24",
+          meter_parameter_id: 266,
+          parameter_code: "energy_consumption",
+          interval_start_utc: "2026-12-21T07:00:00Z",
+          interval_end_utc: "2026-12-21T07:08:26Z",
+          duration_seconds: 506,
+          previous_value: "100.00000000",
+          current_value: "104.00000000",
+          consumption_delta: "4.00000000",
+          unit_code: "kWh",
+          unit_symbol: "kWh",
+          calculation_status: "computed",
+          interval_classification: "duration_unverified",
+          diagnostic_code: "NORMAL_INCREMENT",
+          diagnostic_flags: ["NON_UNIFORM_INTERVAL_DURATION"],
+          reset_applied: false,
+          rollover_applied: false,
+          is_usable_for_period_total: true,
+          is_usable_for_rate_kpi: false,
+          previous_sample_id: 5599,
+          current_sample_id: 5600,
+          previous_observation_id: 5599,
+          current_observation_id: 5600,
+          ingestion_job_id: 5,
+          reason: "Computed 506s slice.",
+        },
+      ],
+    });
+  };
+
+  const page = await fetchCumulativeIntervals({
+    plantId: "2011",
+    meterId: "24",
+    startTimeUtc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.startTimeUtc,
+    endTimeUtc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.ledgerEndTimeUtc,
+    calculationStatuses: ["computed", "gap_computed"],
+    cursor: "cur-page-1",
+    fetchImpl: fakeFetch,
+  });
+
+  assert.equal(page.limit, 100);
+  assert.equal(page.hasMore, true);
+  assert.equal(page.nextCursor, "cur-page-2");
+  assert.equal(page.standardIntervalFilteringSupported, false);
+  assert.equal(page.peakStandardIntervalDelta, null);
+  assert.equal(page.intervals[0].durationSeconds, 506);
+  assert.equal(page.intervals[0].consumptionDelta, 4);
+  assert.equal(page.intervals[0].ingestionJobId, 5);
+  assert.match(seenUrls[0], /limit=100/);
+  assert.match(seenUrls[0], /cursor=cur-page-1/);
+  assert.match(seenUrls[0], /calculation_statuses=computed&calculation_statuses=gap_computed/);
+
+  await assert.rejects(
+    () =>
+      fetchCumulativeIntervals({
+        plantId: "2011",
+        meterId: "24",
+        startTimeUtc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.startTimeUtc,
+        endTimeUtc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.ledgerEndTimeUtc,
+        standardIntervalsOnly: true,
+        fetchImpl: fakeFetch,
+      }),
+    (err) => err.status === 422 && err.isValidationError === true,
+  );
+});
+
+test("W1B: single & multi-meter period consumption prefers generic value/units and preserves legacy Electricity fallback", async () => {
+  let scenario = "water_single";
+  const fakeFetch = async () => {
+    if (scenario === "water_single") {
+      return makeJsonResponse({
+        plant_id: "2011",
+        plant_name: "Plant 2011",
+        timezone: "Asia/Kolkata",
+        parameter_code: "total_volume",
+        parameter_display_name: "Total Water Volume",
+        unit_code: "KL",
+        unit_symbol: "KL",
+        meter_id: "W1",
+        meter_name: "Fresh_Intake",
+        meter_parameter_id: 301,
+        period_type: "yesterday",
+        boundary_mode: "strict",
+        period_anchor_source: "explicit_reference_date",
+        reference_date_local: "2026-12-21",
+        requested_start_utc: "2026-12-19T18:30:00Z",
+        requested_end_utc: "2026-12-20T18:30:00Z",
+        requested_start_local: "2026-12-20T00:00:00+05:30",
+        requested_end_local: "2026-12-21T00:00:00+05:30",
+        expected_seconds: 86400,
+        status: "complete",
+        consumption_value: "85.50000000",
+        consumption_kwh: null,
+        coverage_ratio: "1.0000",
+        cadence_status: "configured",
+        is_continuous_verified: true,
+        has_gap_intervals: false,
+        diagnostic_code: "PERIOD_CONSUMPTION_COMPLETE",
+        reason: "Verified KL total.",
+      });
+    }
+    if (scenario === "legacy_elec_single") {
+      return makeJsonResponse({
+        plant_id: "2011",
+        plant_name: "Plant 2011",
+        timezone: "Asia/Kolkata",
+        parameter_code: "energy_consumption",
+        parameter_display_name: "Energy Consumption",
+        unit_code: "kWh",
+        unit_symbol: "kWh",
+        meter_id: "2",
+        meter_name: "Plant_SSC_1",
+        meter_parameter_id: 249,
+        period_type: "custom",
+        boundary_mode: "strict",
+        period_anchor_source: "custom_utc_bounds",
+        status: "complete",
+        consumption_kwh: "125.00000000",
+        diagnostic_code: "PERIOD_CONSUMPTION_COMPLETE",
+        reason: "Legacy payload without consumption_value.",
+      });
+    }
+    if (scenario === "water_multi_partial") {
+      return makeJsonResponse({
+        plant_id: "2011",
+        plant_name: "Plant 2011",
+        timezone: "Asia/Kolkata",
+        parameter_code: "total_volume",
+        parameter_display_name: "Total Water Volume",
+        unit_code: "KL",
+        unit_symbol: "KL",
+        period_type: "yesterday",
+        boundary_mode: "observed_span",
+        period_anchor_source: "explicit_reference_date",
+        requested_meter_ids: ["W1", "W2"],
+        plant_total_value: null,
+        plant_total_kwh: null,
+        plant_total_status: "blocked_pending_sld",
+        plant_total_reason: "Pending SLD.",
+        selected_meters_total_value: "125.75000000",
+        selected_meters_total_kwh: null,
+        selected_meters_total_status: "partial",
+        selected_meters_quality_warnings: [
+          "UNVERIFIED_HIERARCHY_NO_SLD_DEDUPLICATION",
+          "PARTIAL_PERIOD_COVERAGE",
+        ],
+        requested_meter_count: 2,
+        complete_count: 1,
+        partial_count: 1,
+        unavailable_count: 0,
+        meters: [
+          {
+            meter_id: "W1",
+            meter_name: "Fresh_Intake",
+            unit_code: "KL",
+            unit_symbol: "KL",
+            status: "complete",
+            consumption_value: "85.50000000",
+            consumption_kwh: null,
+            diagnostic_code: "PERIOD_CONSUMPTION_COMPLETE",
+            reason: "Complete.",
+          },
+          {
+            meter_id: "W2",
+            meter_name: "Cooling_Makeup",
+            unit_code: "KL",
+            unit_symbol: "KL",
+            status: "partial",
+            consumption_value: "40.25000000",
+            consumption_kwh: null,
+            diagnostic_code: "OBSERVED_SPAN_PARTIAL",
+            reason: "Partial.",
+          },
+        ],
+      });
+    }
+    if (scenario === "legacy_elec_multi") {
+      return makeJsonResponse({
+        plant_id: "2011",
+        plant_name: "Plant 2011",
+        timezone: "Asia/Kolkata",
+        parameter_code: "energy_consumption",
+        parameter_display_name: "Energy Consumption",
+        period_type: "custom",
+        boundary_mode: "strict",
+        requested_meter_ids: ["2", "3"],
+        plant_total_kwh: null,
+        plant_total_status: "blocked_pending_sld",
+        selected_meters_total_kwh: "250.00000000",
+        selected_meters_total_status: "complete",
+        requested_meter_count: 2,
+        complete_count: 2,
+        partial_count: 0,
+        unavailable_count: 0,
+        meters: [
+          {
+            meter_id: "2",
+            meter_name: "M2",
+            unit_code: "kWh",
+            unit_symbol: "kWh",
+            status: "complete",
+            consumption_kwh: "100.00000000",
+            diagnostic_code: "PERIOD_CONSUMPTION_COMPLETE",
+            reason: "OK",
+          },
+          {
+            meter_id: "3",
+            meter_name: "M3",
+            unit_code: "kWh",
+            unit_symbol: "kWh",
+            status: "complete",
+            consumption_kwh: "150.00000000",
+            diagnostic_code: "PERIOD_CONSUMPTION_COMPLETE",
+            reason: "OK",
+          },
+        ],
+      });
+    }
+    return makeJsonResponse({
+      plant_id: "2011",
+      plant_name: "Plant 2011",
+      timezone: "Asia/Kolkata",
+      parameter_code: "total_volume",
+      parameter_display_name: "Total Water Volume",
+      unit_code: null,
+      unit_symbol: null,
+      period_type: "yesterday",
+      boundary_mode: "strict",
+      requested_meter_ids: ["W1", "W3"],
+      plant_total_value: null,
+      plant_total_kwh: null,
+      plant_total_status: "blocked_pending_sld",
+      selected_meters_total_value: "999.00000000",
+      selected_meters_total_kwh: null,
+      selected_meters_total_status: "unavailable",
+      selected_meters_quality_warnings: [
+        "UNVERIFIED_HIERARCHY_NO_SLD_DEDUPLICATION",
+        "UNIT_MISMATCH_ACROSS_SELECTED_METERS",
+      ],
+      requested_meter_count: 2,
+      complete_count: 2,
+      partial_count: 0,
+      unavailable_count: 0,
+      meters: [
+        {
+          meter_id: "W1",
+          meter_name: "Fresh_Intake",
+          unit_code: "KL",
+          unit_symbol: "KL",
+          status: "complete",
+          consumption_value: "85.50000000",
+          consumption_kwh: null,
+          diagnostic_code: "PERIOD_CONSUMPTION_COMPLETE",
+          reason: "OK",
+        },
+        {
+          meter_id: "W3",
+          meter_name: "Other_Liters",
+          unit_code: "L",
+          unit_symbol: "L",
+          status: "complete",
+          consumption_value: "12500.00000000",
+          consumption_kwh: null,
+          diagnostic_code: "PERIOD_CONSUMPTION_COMPLETE",
+          reason: "OK",
+        },
+      ],
+    });
+  };
+
+  const waterSingle = await fetchMeterPeriodConsumption({
+    plantId: "2011",
+    meterId: "W1",
+    parameterCode: "total_volume",
+    periodType: "yesterday",
+    referenceDateLocal: "2026-12-21",
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(waterSingle.consumptionValue, 85.5);
+  assert.equal(waterSingle.consumptionValueRaw, "85.50000000");
+  assert.equal(waterSingle.consumptionKwh, null);
+  assert.equal(waterSingle.unitCode, "KL");
+  assert.equal(waterSingle.unitSymbol, "KL");
+
+  scenario = "legacy_elec_single";
+  const elecSingle = await fetchMeterPeriodConsumption({
+    plantId: "2011",
+    meterId: "2",
+    periodType: "custom",
+    startTimeUtc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.startTimeUtc,
+    endTimeUtc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.endTimeUtc,
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(elecSingle.consumptionValue, 125);
+  assert.equal(elecSingle.consumptionKwh, 125);
+  assert.equal(elecSingle.unitCode, "kWh");
+
+  scenario = "water_multi_partial";
+  const waterMulti = await fetchMultiMeterPeriodConsumption({
+    plantId: "2011",
+    parameterCode: "total_volume",
+    meterIds: ["W1", "W2"],
+    periodType: "yesterday",
+    boundaryMode: "observed_span",
+    referenceDateLocal: "2026-12-21",
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(waterMulti.unitCode, "KL");
+  assert.equal(waterMulti.unitSymbol, "KL");
+  assert.equal(waterMulti.plantTotalValue, null);
+  assert.equal(waterMulti.plantTotalKwh, null);
+  assert.equal(waterMulti.selectedMetersTotalStatus, "partial");
+  assert.equal(waterMulti.selectedMetersTotalValue, 125.75);
+  assert.equal(waterMulti.selectedMetersTotalKwh, null);
+  assert.equal(waterMulti.meters[0].consumptionValue, 85.5);
+  assert.equal(waterMulti.meters[1].consumptionValue, 40.25);
+
+  scenario = "legacy_elec_multi";
+  const elecMulti = await fetchMultiMeterPeriodConsumption({
+    plantId: "2011",
+    meterIds: ["2", "3"],
+    periodType: "custom",
+    startTimeUtc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.startTimeUtc,
+    endTimeUtc: PLANT_2011_CUMULATIVE_ARCHIVE_SPAN.endTimeUtc,
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(elecMulti.unitCode, "kWh");
+  assert.equal(elecMulti.unitSymbol, "kWh");
+  assert.equal(elecMulti.selectedMetersTotalValue, 250);
+  assert.equal(elecMulti.selectedMetersTotalKwh, 250);
+  assert.equal(elecMulti.plantTotalValue, null);
+
+  scenario = "water_mixed_units";
+  const mixedMulti = await fetchMultiMeterPeriodConsumption({
+    plantId: "2011",
+    parameterCode: "total_volume",
+    meterIds: ["W1", "W3"],
+    periodType: "yesterday",
+    referenceDateLocal: "2026-12-21",
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(mixedMulti.unitCode, null);
+  assert.equal(mixedMulti.unitSymbol, null);
+  assert.equal(mixedMulti.selectedMetersTotalStatus, "unavailable");
+  assert.equal(mixedMulti.selectedMetersTotalValue, null);
+  assert.equal(mixedMulti.selectedMetersTotalKwh, null);
+});
+
+test("W1B: createPlantTelemetryController blocks Water from inheriting Electricity parameters or archive window fallback", async () => {
+  const waterCalls = [];
+  const waterStates = [];
+  const waterCtrl = createPlantTelemetryController({
+    loadLatestReading: async () => null,
+    loadSingleSeries: async (args) => {
+      waterCalls.push(args);
+      return { meterId: args.meterId, parameterCode: args.parameterCode, points: [] };
+    },
+    loadMultiSeries: async (args) => {
+      waterCalls.push(args);
+      return { parameterCode: args.parameterCode, totalReturned: 0, meters: [] };
+    },
+    onStateChange: (s) => waterStates.push(s),
+  });
+
+  // 1. Omitting parameterCodes for Water stays idle and never inherits APPROVED_PLANT_2011_PARAMETER_CODES
+  await waterCtrl.run({
+    plantId: "2011",
+    utilityType: "water",
+    meterIds: ["W1"],
+  });
+  assert.equal(waterStates.at(-1).status, "idle");
+  assert.equal(waterCalls.length, 0);
+
+  // 2. Providing Water parameter without explicit window (even with resolveWindowFromLatest returning null)
+  // emits honest empty state without falling back to PLANT_2011_HISTORICAL_WINDOW
+  await waterCtrl.run({
+    plantId: "2011",
+    utilityType: "water",
+    meterIds: ["W1"],
+    parameterCodes: ["water_flow_rate"],
+    resolveWindowFromLatest: true,
+  });
+  assert.equal(waterStates.at(-1).status, "empty");
+  assert.equal(waterCalls.length, 0);
+
+  // 3. Disabling archive fallback explicitly on Electricity also emits honest empty when no bounds exist
+  await waterCtrl.run({
+    plantId: "2012",
+    utilityType: "electricity",
+    meterIds: ["M1"],
+    parameterCodes: ["active_power"],
+    allowElectricityArchiveFallback: false,
+  });
+  assert.equal(waterStates.at(-1).status, "empty");
+  assert.equal(waterCalls.length, 0);
+
+  // 4. Default Electricity call still preserves PLANT_2011_HISTORICAL_WINDOW archive fallback
+  const elecCalls = [];
+  const elecStates = [];
+  const elecCtrl = createPlantTelemetryController({
+    loadSingleSeries: async (args) => {
+      elecCalls.push(args);
+      return { meterId: args.meterId, parameterCode: args.parameterCode, points: [{ value: 10 }] };
+    },
+    onStateChange: (s) => elecStates.push(s),
+  });
+  await elecCtrl.run({
+    plantId: "2011",
+    meterIds: ["2"],
+    parameterCodes: ["active_power"],
+  });
+  assert.equal(elecStates.at(-1).status, "success");
+  assert.equal(elecCalls.length, 1);
+  assert.equal(elecCalls[0].startTimeUtc, PLANT_2011_HISTORICAL_WINDOW.startTimeUtc);
+  assert.equal(elecCalls[0].endTimeUtc, PLANT_2011_HISTORICAL_WINDOW.endTimeUtc);
 });

@@ -24,6 +24,7 @@ import { useOptionalPlantSelection } from "../context/plantSelectionContext";
 import { normalizePlantId } from "../utils/plantSelection";
 import KpiCard from "../components/cards/KpiCard";
 import ElectricalTrendChart from "../components/charts/ElectricalTrendChart";
+import CumulativeEnergySection from "../components/electricity/CumulativeEnergySection";
 import GraphThresholdSelector from "../components/electricity/GraphThresholdSelector";
 import { formatTimestamp } from "../utils/formatters";
 import {
@@ -1009,6 +1010,15 @@ function ElectricityPage({ plantId: propPlantId } = {}) {
           </div>
         )}
       </section>
+
+      <CumulativeEnergySection
+        plantId={activePlantId}
+        plantName={activePlantName}
+        selectedMeterIds={effectiveSelectedIds}
+        focusMeterId={effectiveFocusMeterId}
+        metersById={metersById}
+        metersStatus={meters.status}
+      />
 
       <section className="electricity-panel safeguards-panel" aria-labelledby="safeguards-title">
         <div className="electricity-panel-heading">

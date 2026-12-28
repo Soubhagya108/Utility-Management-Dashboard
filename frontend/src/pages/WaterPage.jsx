@@ -1,221 +1,235 @@
-import { useMemo, useState } from "react";
-import KpiCard from "../components/cards/KpiCard";
-import HistoricalConsumptionAnalytics from "../components/charts/HistoricalConsumptionAnalytics";
-import WaterConsumptionChart from "../components/charts/WaterConsumptionChart";
-import WaterFlowRateChart from "../components/charts/WaterFlowRateChart";
-import WaterSourceConsumptionChart from "../components/charts/WaterSourceConsumptionChart";
-import QualityStatusBadge from "../components/common/QualityStatusBadge";
-import BaselineIndicator from "../components/common/BaselineIndicator";
-import WaterMeterTable from "../components/tables/WaterMeterTable";
-import {
-  getWaterConsumptionReadings,
-  getWaterFlowRateReadings,
-  getWaterKpis,
-  getWaterMeterRows,
-  getWaterSources,
-  WATER_DEMO_SNAPSHOT_TIMESTAMP,
-} from "../data/mock/waterData";
-import { getApplicableBaseline } from "../data/mock/baselineData";
-import {
-  baselinePeriodForReportingPeriod,
-  sumValidPeriodReadings,
-} from "../utils/energyIntelligence";
-import { formatNumber, formatTimestamp } from "../utils/formatters";
+import { useMemo } from "react";
+import { Droplets, RefreshCw } from "lucide-react";
+import { useOptionalPlantSelection } from "../context/plantSelectionContext";
+import { usePlantMeters } from "../hooks/usePlantTelemetry";
+import { normalizePlantId } from "../utils/plantSelection";
 import "./WaterPage.css";
 
-function WaterPage({ selectedPlant, reportingPeriod, baselineRecords = [] }) {
-  const [selectedSources, setSelectedSources] = useState({});
-  const kpis = useMemo(() => getWaterKpis(selectedPlant), [selectedPlant]);
-  const meterRows = useMemo(
-    () => getWaterMeterRows(selectedPlant),
-    [selectedPlant],
-  );
-  const sources = useMemo(() => getWaterSources(selectedPlant), [selectedPlant]);
-  const consumptionReadings = useMemo(
-    () => getWaterConsumptionReadings(selectedPlant, reportingPeriod),
-    [selectedPlant, reportingPeriod],
-  );
-  const waterActual = sumValidPeriodReadings(
-    consumptionReadings,
-    reportingPeriod,
-    "totalVolume",
-  );
-  const waterBaseline = getApplicableBaseline({
-    records: baselineRecords,
-    plant: selectedPlant,
-    utilityCategory: "Water",
-    kpiName: "Water consumption",
-    applicablePeriod: baselinePeriodForReportingPeriod(reportingPeriod),
-    engineeringUnit: "KL",
-    effectiveDate: waterActual.effectiveDate,
-  });
+export function WaterPageView({
+  activePlantId = "",
+  activePlantName = "",
+  metersStatus = "idle",
+  registeredMeters = [],
+  metersError = null,
+  onRetry,
+}) {
+  const metersList = Array.isArray(registeredMeters) ? registeredMeters : [];
+  const hasPlant = Boolean(activePlantId);
 
-  const selectedSourceId =
-    selectedSources[selectedPlant] ?? sources[0]?.sourceId ?? "";
-  const selectedSource =
-    sources.find((source) => source.sourceId === selectedSourceId) ?? null;
-  const flowRateReadings = useMemo(
-    () =>
-      selectedSource
-        ? getWaterFlowRateReadings(selectedPlant, selectedSource.sourceId)
-        : [],
-    [selectedPlant, selectedSource],
-  );
-
-  function selectSource(sourceId) {
-    setSelectedSources((current) => ({
-      ...current,
-      [selectedPlant]: sourceId,
-    }));
-  }
+  const registrySummaryText = !hasPlant
+    ? "Plant selection required"
+    : metersStatus === "loading"
+      ? "Loading…"
+      : metersStatus === "error"
+        ? "Unavailable"
+        : metersStatus === "success"
+          ? `${metersList.length} active`
+          : "0 registered";
 
   return (
     <div className="water-page">
       <section className="water-context" aria-label="Water page context">
         <div className="water-context-copy">
           <span className="water-context-label">SELECTED PLANT</span>
-          <strong>{selectedPlant}</strong>
+          <strong>
+            {hasPlant ? `${activePlantName} (ID: ${activePlantId})` : "No plant selected"}
+          </strong>
         </div>
         <span className="water-context-divider" aria-hidden="true" />
         <div className="water-context-copy">
-          <span className="water-context-label">REPORTING PERIOD</span>
-          <strong>{reportingPeriod}</strong>
+          <span className="water-context-label">WATER METER REGISTRY</span>
+          <strong>{registrySummaryText}</strong>
         </div>
         <span className="water-context-divider water-context-last-divider" aria-hidden="true" />
         <div className="water-context-copy water-last-updated">
-          <span className="water-context-label">DEMO SNAPSHOT · LAST UPDATED</span>
-          <strong>{formatTimestamp(WATER_DEMO_SNAPSHOT_TIMESTAMP)}</strong>
-        </div>
-        {/* <span className="water-demo-indicator">
-          <Droplet size={13} aria-hidden="true" />
-          SIMULATED / DEMO DATA
-        </span> */}
-      </section>
-
-      <section className="water-kpi-section" aria-label="Water key performance indicators">
-        <p className="water-kpi-caption">
-          KPI totals use valid readings only. Water intensity remains unavailable
-          until time- and scope-aligned production data is configured; reuse requires
-          valid total and reuse measurements.
-        </p>
-        <div className="water-kpi-grid">
-          {kpis.map((kpi) => (
-            <KpiCard
-              key={kpi.title}
-              {...kpi}
-              reportingPeriod={reportingPeriod}
-              value={
-                kpi.value === null
-                  ? "Unavailable"
-                  : formatNumber(kpi.value, kpi.precision)
-              }
-              unit={kpi.value === null ? "" : kpi.unit}
-            />
-          ))}
+          <span className="water-context-label">TELEMETRY STATUS</span>
+          <strong>Awaiting Water telemetry onboarding</strong>
         </div>
       </section>
 
-      <BaselineIndicator
-        actual={waterActual.value}
-        baselineRecord={waterBaseline}
-        unit="KL"
-        reportingPeriod={reportingPeriod}
-      />
-
-      <WaterConsumptionChart
-        readings={consumptionReadings}
-        reportingPeriod={reportingPeriod}
-      />
-
-      <HistoricalConsumptionAnalytics
-        selectedPlant={selectedPlant}
-        utility="Water"
-      />
-
-      <WaterFlowRateChart
-        readings={flowRateReadings}
-        selectedSource={selectedSource}
-      />
-
-      <section className="water-panel" aria-labelledby="water-source-title">
+      <section className="water-panel" aria-labelledby="water-registry-title">
         <div className="water-panel-heading">
           <div>
-            <p className="water-kicker">SOURCE-WISE ANALYSIS</p>
-            <h2 id="water-source-title">Water consumption by source</h2>
+            <p className="water-kicker">BACKEND MASTER DATA · UTILITY_TYPE=WATER</p>
+            <h2 id="water-registry-title">Registered Water meter inventory</h2>
             <p className="water-panel-description">
-              Select an illustrative source to inspect its sample readings and meter.
+              Retrieves active Water meters for the selected plant from{" "}
+              <code>GET /api/v1/meters</code>. No mock, synthetic, or estimated readings
+              are substituted when meters or telemetry are absent.
             </p>
           </div>
-          <span className="water-unit-label">KL</span>
+          <span className="water-unit-label">
+            <Droplets size={13} aria-hidden="true" />
+            <span>Water</span>
+          </span>
         </div>
 
-        <p className="water-source-disclaimer">
-          Source names and locations are illustrative examples, not confirmed plant
-          infrastructure. Contribution uses available valid or stale sample readings.
-        </p>
+        <div className="water-registry-body">
+          {!hasPlant && (
+            <div className="water-status-banner is-unconfigured" role="status">
+              <div className="water-status-copy">
+                <strong>Plant selection required</strong>
+                <span>
+                  Select an active registered plant from the top header to inspect
+                  registered Water meters.
+                </span>
+              </div>
+            </div>
+          )}
 
-        <div className="water-source-layout">
-          <WaterSourceConsumptionChart
-            sources={sources}
-            selectedSourceId={selectedSourceId}
-            onSelectSource={selectSource}
-          />
-
-          <aside className="water-detail-card" aria-label="Selected source details">
-            <label htmlFor="water-source-select">Selected illustrative source</label>
-            <select
-              id="water-source-select"
-              value={selectedSourceId}
-              onChange={(event) => selectSource(event.target.value)}
+          {hasPlant && metersStatus === "loading" && (
+            <div
+              className="water-status-banner is-loading"
+              role="status"
+              aria-live="polite"
             >
-              {sources.map((source) => (
-                <option key={source.sourceId} value={source.sourceId}>
-                  {source.sourceName}
-                </option>
-              ))}
-            </select>
+              <div className="water-status-copy">
+                <strong>Loading {activePlantName} water meters</strong>
+                <span>
+                  Fetching active Water meters from{" "}
+                  <code>
+                    GET /api/v1/meters?plant_id={activePlantId}&amp;utility_type=water
+                  </code>
+                  …
+                </span>
+              </div>
+            </div>
+          )}
 
-            {selectedSource ? (
-              <>
-                <div className="water-primary-reading">
-                  <span>Total consumption</span>
+          {hasPlant && metersStatus === "error" && (
+            <div className="water-status-banner is-error" role="alert">
+              <div className="water-status-copy">
+                <strong>Unable to load {activePlantName} water meters</strong>
+                <span>
+                  {metersError?.message ||
+                    "Failed to retrieve Water meter inventory from the backend."}
+                </span>
+              </div>
+              {typeof onRetry === "function" && (
+                <button
+                  type="button"
+                  className="water-retry-button"
+                  onClick={onRetry}
+                >
+                  <RefreshCw size={13} aria-hidden="true" />
+                  <span>Retry</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {hasPlant && metersStatus === "empty" && (
+            <div className="water-status-banner is-empty" role="status">
+              <div className="water-status-copy">
+                <strong>
+                  Zero active Water meters registered for {activePlantName}
+                </strong>
+                <span>
+                  The backend returned <code>0</code> active meters with{" "}
+                  <code>utility_type=&quot;water&quot;</code> for plant ID{" "}
+                  <code>{activePlantId}</code>. Flow-rate charts, consumption KPIs,
+                  and totals are withheld rather than displaying mock or fabricated
+                  readings.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {hasPlant && metersStatus === "success" && (
+            <>
+              <div className="water-status-banner is-info" role="status">
+                <div className="water-status-copy">
                   <strong>
-                    {selectedSource.totalVolume === null
-                      ? "Unavailable"
-                      : formatNumber(selectedSource.totalVolume, 1)}
-                    {selectedSource.totalVolume !== null && <small> KL</small>}
+                    {metersList.length} registered Water meter
+                    {metersList.length === 1 ? "" : "s"} loaded
                   </strong>
+                  <span>
+                    Telemetry charts and cumulative consumption panels will be enabled
+                    after Water source mapping and telemetry onboarding (Phase W2). No
+                    meter readings are invented.
+                  </span>
                 </div>
-                <div className="water-detail-row">
-                  <span>Contribution</span>
-                  <strong>
-                    {selectedSource.contributionPercent === null
-                      ? "Unavailable"
-                      : `${formatNumber(selectedSource.contributionPercent, 1)}%`}
-                  </strong>
-                </div>
-                <div className="water-detail-row">
-                  <span>Associated meter</span>
-                  <strong>{selectedSource.meterId}</strong>
-                </div>
-                <div className="water-detail-row">
-                  <span>Sample area</span>
-                  <strong>{selectedSource.area}</strong>
-                </div>
-                <div className="water-detail-row water-detail-quality">
-                  <span>Data quality</span>
-                  <QualityStatusBadge status={selectedSource.qualityStatus} />
-                </div>
-              </>
-            ) : (
-              <p className="water-empty-state">No source is selected.</p>
-            )}
-          </aside>
+              </div>
+
+              <div className="water-meter-grid" aria-label="Registered Water meters">
+                {metersList.map((meter) => (
+                  <article className="water-meter-card" key={meter.meterId}>
+                    <div className="water-meter-card-head">
+                      <span className="water-meter-id">#{meter.meterId}</span>
+                      <span className="water-meter-scope">
+                        {meter.scopeType || "unscoped"}
+                      </span>
+                    </div>
+                    <strong className="water-meter-name">{meter.meterName}</strong>
+                    <dl className="water-meter-meta">
+                      <div>
+                        <dt>Role</dt>
+                        <dd>{meter.meterRole || "Unassigned"}</dd>
+                      </div>
+                      <div>
+                        <dt>Parent meter</dt>
+                        <dd>{meter.parentMeterId || "None"}</dd>
+                      </div>
+                      <div>
+                        <dt>Telemetry</dt>
+                        <dd>Pending onboarding</dd>
+                      </div>
+                    </dl>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </section>
-
-      <WaterMeterTable rows={meterRows} sources={sources} />
     </div>
+  );
+}
+
+function WaterPage({ plantId: propPlantId } = {}) {
+  const sharedPlant = useOptionalPlantSelection();
+
+  const activePlantId = useMemo(() => {
+    const explicitProp = normalizePlantId(propPlantId);
+    if (explicitProp) {
+      return explicitProp;
+    }
+    if (sharedPlant) {
+      return normalizePlantId(sharedPlant.selectedPlantId) ?? "";
+    }
+    return "";
+  }, [propPlantId, sharedPlant]);
+
+  const activePlantName =
+    sharedPlant?.selectedPlant?.plantName ??
+    (activePlantId
+      ? `Plant ${activePlantId}`
+      : sharedPlant?.plantsStatus === "error"
+        ? "Plant unavailable"
+        : sharedPlant?.plantsStatus === "empty"
+          ? "No registered plant"
+          : "No plant selected");
+
+  const meters = usePlantMeters({
+    plantId: activePlantId,
+    utilityType: "water",
+    enabled: Boolean(activePlantId),
+  });
+
+  const registeredMeters = useMemo(
+    () => (Array.isArray(meters.data?.items) ? meters.data.items : []),
+    [meters.data],
+  );
+
+  return (
+    <WaterPageView
+      activePlantId={activePlantId}
+      activePlantName={activePlantName}
+      metersStatus={meters.status}
+      registeredMeters={registeredMeters}
+      metersError={meters.error}
+      onRetry={meters.refetch}
+    />
   );
 }
 

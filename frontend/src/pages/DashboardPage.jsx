@@ -580,9 +580,8 @@ function DashboardPage() {
             }
           >
             <WaterPage
-              selectedPlant={safePlantProp}
-              reportingPeriod={selectedPeriod}
-              baselineRecords={baselineRecords}
+              key={selectedPlantId || "no-plant"}
+              plantId={selectedPlantId}
             />
           </Suspense>
         ) : isCompressedAirPage ? (

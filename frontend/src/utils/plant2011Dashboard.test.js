@@ -239,6 +239,10 @@ test("validateHistoricalWindowSelection enforces historical bounds and rejects c
   assert.match(label.utcRange, /2026-12-20T07:08:26Z/);
   assert.match(label.istRange, /IST/);
   assert.equal(UNAVAILABLE_ENGINEERING_ITEMS.length, 4);
+  assert.match(
+    UNAVAILABLE_ENGINEERING_ITEMS[1].detail,
+    /kWh is available via cumulative register intervals/i,
+  );
 });
 
 test("Stage 5 current, voltage_p2n, and voltage_p2p KPI cards and Meter 22 exclusion preserve backend quality status", () => {

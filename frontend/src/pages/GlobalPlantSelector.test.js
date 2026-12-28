@@ -143,9 +143,24 @@ test("Stage 2 global plant selector, shared state, unsupported plants, error/emp
     assert.match(electricity2011Html, /Plant 2011 \(ID: 2011\)/);
     assert.match(electricity2011Html, /Supported Wave 1 telemetry spans/);
 
-    // 7. All non-electricity dashboard pages render safely without crashing when selectedPlant is not in mock plantData
+    // 6b. Switching to WaterPage uses centralized plant state without mock Water data
+    const waterSuccessHtml = renderWithPlantState(
+      successCtx,
+      React.createElement(WaterPage),
+    );
+    assert.match(waterSuccessHtml, /Plant 2011 \(ID: 2011\)/);
+    assert.match(waterSuccessHtml, /Loading Plant 2011 water meters/);
+    assert.equal(waterSuccessHtml.includes("Chakan"), false);
+    assert.equal(waterSuccessHtml.includes("DEMO SNAPSHOT"), false);
+
+    const waterNoPlantHtml = renderWithPlantState(
+      errorCtx,
+      React.createElement(WaterPage),
+    );
+    assert.match(waterNoPlantHtml, /Plant selection required/);
+
+    // 7. All remaining legacy dashboard pages render safely without crashing when selectedPlant is not in mock plantData
     for (const element of [
-      React.createElement(WaterPage, { selectedPlant: "Plant 2011", reportingPeriod: "Today" }),
       React.createElement(CompressedAirPage, { selectedPlant: "Plant 2011", reportingPeriod: "Today" }),
       React.createElement(GasPage, { selectedPlant: "Plant 2011", reportingPeriod: "Today" }),
       React.createElement(DieselPage, { selectedPlant: "Plant 2011" }),
