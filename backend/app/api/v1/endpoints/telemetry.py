@@ -7,7 +7,7 @@ until authentication and authorization are enforced.
 """
 
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Annotated, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, settings
 from app.database.session import get_db
+from app.schemas.cumulative_consumption import CumulativeCalculationStatus
 from app.schemas.telemetry_ingestion import TelemetryBatchRequest
 from app.schemas.telemetry_orchestration import (
     TelemetryEvaluationApiRequest,
@@ -22,9 +23,19 @@ from app.schemas.telemetry_orchestration import (
     TelemetryEvaluationProvenance,
 )
 from app.schemas.telemetry_query import (
+    BoundaryMode,
+    CumulativeIntervalLedgerResult,
+    MeterPeriodConsumptionResult,
+    MultiMeterPeriodConsumptionResult,
     MultiMeterTelemetrySeriesResult,
+    PeriodType,
     TelemetrySamplePoint,
     TelemetryTimeSeriesResult,
+)
+from app.services.cumulative_queries import (
+    get_cumulative_intervals,
+    get_meter_period_consumption,
+    get_multi_meter_period_consumption,
 )
 from app.services.master_data_common import (
     MasterDataServiceError,
@@ -387,6 +398,323 @@ def read_multi_meter_telemetry_series(
             start_time_utc=start_time_utc,
             end_time_utc=end_time_utc,
             meter_ids=meter_ids,
+            limit=limit,
+        )
+    except MasterDataServiceError as exc:
+        raise http_exception_for_service_error(exc) from exc
+
+
+@router.get(
+    "/plants/{plant_id}/meters/{meter_id}/parameters/{parameter_code}/consumption",
+    response_model=MeterPeriodConsumptionResult,
+    summary="Get single-meter cumulative consumption for a period",
+    description=(
+        "Compute single-meter cumulative register consumption from persisted "
+        "`cumulative_register_intervals` in PostgreSQL over `Asia/Kolkata` "
+        "calendar presets or custom UTC intervals without interpolating gaps, "
+        "extrapolating partial periods, or implementing unconfigured rollovers. "
+        "Populates utility-neutral `consumption_value` with `unit_code`/`unit_symbol`, "
+        "and populates legacy `consumption_kwh` only when `unit_code` is `kWh`."
+    ),
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "Plant, meter, measurement parameter, or meter parameter not found."
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": "Invalid identifier, period parameters, non-cumulative parameter, or meter-plant mismatch."
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "Database unavailable."
+        },
+    },
+)
+def read_meter_period_consumption(
+    plant_id: Annotated[str, Path(min_length=1, description="Registered plant identifier.")],
+    meter_id: Annotated[str, Path(min_length=1, description="Registered meter identifier.")],
+    parameter_code: Annotated[
+        str,
+        Path(min_length=1, description="Canonical cumulative measurement parameter code."),
+    ],
+    period_type: Annotated[
+        PeriodType,
+        Query(
+            description=(
+                "Period preset (`today`, `yesterday`, `current_month`, "
+                "`previous_month`) or `custom`."
+            )
+        ),
+    ],
+    boundary_mode: Annotated[
+        BoundaryMode,
+        Query(
+            description=(
+                "Boundary policy: `strict` (default, missing boundary returns "
+                "unavailable) or `observed_span` (explicit partial coverage)."
+            )
+        ),
+    ] = "strict",
+    reference_date_local: Annotated[
+        date | None,
+        Query(
+            description=(
+                "Local anchor calendar date (YYYY-MM-DD in plant timezone). "
+                "Required for relative presets unless use_live_clock=true."
+            )
+        ),
+    ] = None,
+    use_live_clock: Annotated[
+        bool,
+        Query(
+            description=(
+                "Explicitly anchor relative presets to the current date in plant "
+                "timezone instead of historical reference_date_local."
+            )
+        ),
+    ] = False,
+    start_time_utc: Annotated[
+        datetime | None,
+        Query(
+            description=(
+                "Inclusive UTC start timestamp (required only when period_type=custom)."
+            )
+        ),
+    ] = None,
+    end_time_utc: Annotated[
+        datetime | None,
+        Query(
+            description=(
+                "Exclusive UTC end timestamp (required only when period_type=custom)."
+            )
+        ),
+    ] = None,
+    db: Session = Depends(get_db),
+) -> MeterPeriodConsumptionResult:
+    try:
+        clean_plant_id = require_nonempty_path_id(plant_id, "plant_id")
+        clean_meter_id = require_nonempty_path_id(meter_id, "meter_id")
+        clean_parameter_code = require_nonempty_path_id(parameter_code, "parameter_code")
+        return get_meter_period_consumption(
+            db,
+            plant_id=clean_plant_id,
+            meter_id=clean_meter_id,
+            parameter_code=clean_parameter_code,
+            period_type=period_type,
+            boundary_mode=boundary_mode,
+            reference_date_local=reference_date_local,
+            use_live_clock=use_live_clock,
+            start_time_utc=start_time_utc,
+            end_time_utc=end_time_utc,
+        )
+    except MasterDataServiceError as exc:
+        raise http_exception_for_service_error(exc) from exc
+
+
+@router.get(
+    "/plants/{plant_id}/parameters/{parameter_code}/consumption",
+    response_model=MultiMeterPeriodConsumptionResult,
+    summary="Get multi-meter cumulative consumption for explicit meters",
+    description=(
+        "Compute per-meter cumulative register consumption across explicitly selected "
+        "meters in one plant over `Asia/Kolkata` calendar presets or custom UTC windows. "
+        "Populates utility-neutral `consumption_value` and `selected_meters_total_value` "
+        "across uniform units while populating legacy `*_kwh` fields only when `unit_code` "
+        "is `kWh`. Keeps `plant_total_value` and `plant_total_kwh` null "
+        "(`blocked_pending_sld`) and fails closed on selected-meter totals when any "
+        "selected meter is unavailable or units differ."
+    ),
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "Plant, measurement parameter, or any requested meter not found."
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": "Invalid/missing meter_ids, cross-plant meter, non-cumulative parameter, or invalid window."
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "Database unavailable."
+        },
+    },
+)
+def read_multi_meter_period_consumption(
+    plant_id: Annotated[str, Path(min_length=1, description="Registered plant identifier.")],
+    parameter_code: Annotated[
+        str,
+        Path(min_length=1, description="Canonical cumulative measurement parameter code."),
+    ],
+    meter_ids: Annotated[
+        list[str],
+        Query(
+            min_length=1,
+            max_length=1000,
+            description=(
+                "Required repeated meter_id filters (e.g. ?meter_ids=2&meter_ids=4). "
+                "Implicit all-plant selection is disabled."
+            ),
+        ),
+    ],
+    period_type: Annotated[
+        PeriodType,
+        Query(
+            description=(
+                "Period preset (`today`, `yesterday`, `current_month`, "
+                "`previous_month`) or `custom`."
+            )
+        ),
+    ],
+    boundary_mode: Annotated[
+        BoundaryMode,
+        Query(
+            description=(
+                "Boundary policy: `strict` (default, missing boundary returns "
+                "unavailable) or `observed_span` (explicit partial coverage)."
+            )
+        ),
+    ] = "strict",
+    reference_date_local: Annotated[
+        date | None,
+        Query(
+            description=(
+                "Local anchor calendar date (YYYY-MM-DD in plant timezone). "
+                "Required for relative presets unless use_live_clock=true."
+            )
+        ),
+    ] = None,
+    use_live_clock: Annotated[
+        bool,
+        Query(
+            description=(
+                "Explicitly anchor relative presets to the current date in plant "
+                "timezone instead of historical reference_date_local."
+            )
+        ),
+    ] = False,
+    start_time_utc: Annotated[
+        datetime | None,
+        Query(
+            description=(
+                "Inclusive UTC start timestamp (required only when period_type=custom)."
+            )
+        ),
+    ] = None,
+    end_time_utc: Annotated[
+        datetime | None,
+        Query(
+            description=(
+                "Exclusive UTC end timestamp (required only when period_type=custom)."
+            )
+        ),
+    ] = None,
+    db: Session = Depends(get_db),
+) -> MultiMeterPeriodConsumptionResult:
+    try:
+        clean_plant_id = require_nonempty_path_id(plant_id, "plant_id")
+        clean_parameter_code = require_nonempty_path_id(parameter_code, "parameter_code")
+        return get_multi_meter_period_consumption(
+            db,
+            plant_id=clean_plant_id,
+            parameter_code=clean_parameter_code,
+            meter_ids=meter_ids,
+            period_type=period_type,
+            boundary_mode=boundary_mode,
+            reference_date_local=reference_date_local,
+            use_live_clock=use_live_clock,
+            start_time_utc=start_time_utc,
+            end_time_utc=end_time_utc,
+        )
+    except MasterDataServiceError as exc:
+        raise http_exception_for_service_error(exc) from exc
+
+
+@router.get(
+    "/plants/{plant_id}/meters/{meter_id}/parameters/{parameter_code}/intervals",
+    response_model=CumulativeIntervalLedgerResult,
+    summary="Get persisted cumulative interval ledger for one meter",
+    description=(
+        "Return keyset-paginated persisted `cumulative_register_intervals` rows "
+        "for one meter and parameter over [start_time_utc, end_time_utc) ordered "
+        "by (interval_end_utc, id) with explicit interval classification and "
+        "five-key FK traceability."
+    ),
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "Plant, meter, measurement parameter, or meter parameter not found."
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": (
+                "Invalid identifier, window bounds, cursor, limit, non-cumulative "
+                "parameter, or standard_intervals_only=true with unconfigured cadence."
+            )
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "Database unavailable."
+        },
+    },
+)
+def read_cumulative_intervals(
+    plant_id: Annotated[str, Path(min_length=1, description="Registered plant identifier.")],
+    meter_id: Annotated[str, Path(min_length=1, description="Registered meter identifier.")],
+    parameter_code: Annotated[
+        str,
+        Path(min_length=1, description="Canonical cumulative measurement parameter code."),
+    ],
+    start_time_utc: Annotated[
+        datetime,
+        Query(description="Inclusive UTC lower bound on interval_end_utc (timezone-aware ISO-8601)."),
+    ],
+    end_time_utc: Annotated[
+        datetime,
+        Query(description="Exclusive UTC upper bound on interval_end_utc (timezone-aware ISO-8601)."),
+    ],
+    calculation_statuses: Annotated[
+        list[CumulativeCalculationStatus] | None,
+        Query(
+            description=(
+                "Optional repeated calculation_status filters "
+                "(e.g. ?calculation_statuses=computed&calculation_statuses=gap_computed)."
+            )
+        ),
+    ] = None,
+    standard_intervals_only: Annotated[
+        bool,
+        Query(
+            description=(
+                "Filter strictly to standard-cadence intervals; rejected with 422 "
+                "when expected_interval_seconds is unconfigured (NULL)."
+            )
+        ),
+    ] = False,
+    cursor: Annotated[
+        str | None,
+        Query(
+            min_length=1,
+            description="Opaque keyset continuation cursor from prior response next_cursor.",
+        ),
+    ] = None,
+    limit: Annotated[
+        int,
+        Query(
+            ge=1,
+            le=MAX_TELEMETRY_QUERY_LIMIT,
+            description=(
+                f"Maximum intervals per page (1-{MAX_TELEMETRY_QUERY_LIMIT})."
+            ),
+        ),
+    ] = DEFAULT_TELEMETRY_QUERY_LIMIT,
+    db: Session = Depends(get_db),
+) -> CumulativeIntervalLedgerResult:
+    try:
+        clean_plant_id = require_nonempty_path_id(plant_id, "plant_id")
+        clean_meter_id = require_nonempty_path_id(meter_id, "meter_id")
+        clean_parameter_code = require_nonempty_path_id(parameter_code, "parameter_code")
+        return get_cumulative_intervals(
+            db,
+            plant_id=clean_plant_id,
+            meter_id=clean_meter_id,
+            parameter_code=clean_parameter_code,
+            start_time_utc=start_time_utc,
+            end_time_utc=end_time_utc,
+            calculation_statuses=calculation_statuses,
+            standard_intervals_only=standard_intervals_only,
+            cursor=cursor,
             limit=limit,
         )
     except MasterDataServiceError as exc:

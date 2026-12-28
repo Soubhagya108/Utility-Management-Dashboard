@@ -18,7 +18,7 @@ Run from the backend directory:
 from __future__ import annotations
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 import csv
 from dataclasses import dataclass, field
@@ -32,7 +32,7 @@ from typing import Literal, Sequence
 
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.database.session import dispose_engine, get_database_url
 from app.models.meter import Meter, MeterParameter, MeterParameterMapping
@@ -42,6 +42,8 @@ from app.models.telemetry_persistence import (
     TelemetrySourceObservation,
 )
 from app.models.telemetry_source import TelemetrySource
+from app.schemas.cumulative_consumption import CumulativeDeltaPolicy
+from app.schemas.meter import validate_cumulative_parameter_settings
 from app.schemas.telemetry_csv_replay import CsvQuarantinedRecord, CsvSeriesMappingCandidate
 from app.schemas.telemetry_ingestion import (
     ProviderRawTelemetryRecord,
@@ -52,6 +54,10 @@ from app.schemas.telemetry_persistence import (
     TelemetryJobMetadata,
     TelemetryPersistenceJobResult,
 )
+from app.schemas.telemetry_sample import (
+    NormalizedTelemetrySample as NormalizedTelemetrySampleDto,
+)
+from app.services.cumulative_register import compute_cumulative_consumption
 from app.services.telemetry_csv_replay import (
     CsvSeriesLookup,
     CsvTelemetryReplayAdapter,
@@ -173,13 +179,24 @@ VOLTAGE_FIELD_TO_PARAMETER: dict[str, str] = {
     "VoltageP2NAVG": "voltage_p2n",
     "VoltageP2PAVG": "voltage_p2p",
 }
+ENERGY_FIELD_TO_PARAMETER: dict[str, str] = {
+    "EnergyConsumption": "energy_consumption",
+}
 EXPECTED_PILOT_OBSERVATION_COUNT = 470
 EXPECTED_WAVE1_OBSERVATION_COUNT = 3320
 EXPECTED_WAVE1_CURRENT_OBSERVATION_COUNT = 664
 EXPECTED_WAVE1_VOLTAGE_CLEAN_OBSERVATION_COUNT = 1278
 EXPECTED_WAVE1_VOLTAGE_ALL_OBSERVATION_COUNT = 1328
+EXPECTED_WAVE1_ENERGY_CLEAN_OBSERVATION_COUNT = 639
 
-IngestionScope = Literal["pilot", "wave1", "wave1_current", "wave1_voltage", "wave1_voltage_all"]
+IngestionScope = Literal[
+    "pilot",
+    "wave1",
+    "wave1_current",
+    "wave1_voltage",
+    "wave1_voltage_all",
+    "wave1_energy",
+]
 
 _SCOPE_EXPECTED_COUNTS: dict[str, int] = {
     "pilot": EXPECTED_PILOT_OBSERVATION_COUNT,
@@ -187,6 +204,7 @@ _SCOPE_EXPECTED_COUNTS: dict[str, int] = {
     "wave1_current": EXPECTED_WAVE1_CURRENT_OBSERVATION_COUNT,
     "wave1_voltage": EXPECTED_WAVE1_VOLTAGE_CLEAN_OBSERVATION_COUNT,
     "wave1_voltage_all": EXPECTED_WAVE1_VOLTAGE_ALL_OBSERVATION_COUNT,
+    "wave1_energy": EXPECTED_WAVE1_ENERGY_CLEAN_OBSERVATION_COUNT,
 }
 
 
@@ -196,10 +214,11 @@ def resolve_scope_meters(scope: IngestionScope) -> dict[str, str]:
         return dict(APPROVED_METER_NAMES)
     if scope in ("wave1", "wave1_current", "wave1_voltage_all"):
         return dict(WAVE1_METER_NAMES)
-    if scope == "wave1_voltage":
+    if scope in ("wave1_voltage", "wave1_energy"):
         return dict(VOLTAGE_CLEAN_METER_NAMES)
     raise RunnerPreflightError(
-        f"Unsupported scope '{scope}'. Expected 'pilot', 'wave1', 'wave1_current', 'wave1_voltage', or 'wave1_voltage_all'."
+        f"Unsupported scope '{scope}'. Expected 'pilot', 'wave1', 'wave1_current', "
+        "'wave1_voltage', 'wave1_voltage_all', or 'wave1_energy'."
     )
 
 
@@ -211,8 +230,11 @@ def resolve_scope_fields(scope: IngestionScope) -> dict[str, str]:
         return dict(CURRENT_FIELD_TO_PARAMETER)
     if scope in ("wave1_voltage", "wave1_voltage_all"):
         return dict(VOLTAGE_FIELD_TO_PARAMETER)
+    if scope == "wave1_energy":
+        return dict(ENERGY_FIELD_TO_PARAMETER)
     raise RunnerPreflightError(
-        f"Unsupported scope '{scope}'. Expected 'pilot', 'wave1', 'wave1_current', 'wave1_voltage', or 'wave1_voltage_all'."
+        f"Unsupported scope '{scope}'. Expected 'pilot', 'wave1', 'wave1_current', "
+        "'wave1_voltage', 'wave1_voltage_all', or 'wave1_energy'."
     )
 
 
@@ -315,6 +337,8 @@ class PilotExecutionSummary:
     per_meter_counts: dict[str, int] = field(default_factory=dict)
     per_parameter_counts: dict[str, int] = field(default_factory=dict)
     outcome_counts: dict[str, int] = field(default_factory=dict)
+    cumulative_validation_status_counts: dict[str, int] = field(default_factory=dict)
+    cumulative_validation_diagnostic_counts: dict[str, int] = field(default_factory=dict)
     persistence_result: TelemetryPersistenceJobResult | None = None
     persisted_to_database: bool = False
 
@@ -551,6 +575,20 @@ def verify_database_preflight(
         )
 
     approved_mp_ids = {mp.id for mp in approved_mps}
+    for mp in approved_mps:
+        if mp.reading_mode == "cumulative_register":
+            try:
+                validate_cumulative_parameter_settings(
+                    reading_mode="cumulative_register",
+                    register_max_value=mp.register_max_value,
+                    rollover_threshold_ratio=mp.rollover_threshold_ratio,
+                    reset_policy=mp.reset_policy,  # type: ignore[arg-type]
+                    boundary_tolerance_seconds=mp.boundary_tolerance_seconds,
+                )
+            except ValueError as exc:
+                raise RunnerPreflightError(
+                    f"Cumulative configuration validation failed for MeterParameter id={mp.id}: {exc}"
+                ) from exc
     mp_id_to_meter = {mp.id: mp.meter_id for mp in approved_mps}
     mp_id_to_param = {mp.id: mp.parameter_code for mp in approved_mps}
 
@@ -754,6 +792,17 @@ def execute_pilot_ingestion(
     existing_fingerprints: set[str] = set()
     mp_by_id: dict[int, MeterParameter] = {}
     mapping_by_id: dict[int, MeterParameterMapping] = {}
+    if db_check.approved_meter_parameter_ids:
+        mp_by_id = {
+            mp.id: mp
+            for mp in db.execute(
+                select(MeterParameter)
+                .options(joinedload(MeterParameter.parameter))
+                .where(
+                    MeterParameter.id.in_(sorted(db_check.approved_meter_parameter_ids))
+                )
+            ).scalars()
+        }
 
     if (mode == "dry-run" or net_new_only) and db_check.approved_meter_parameter_ids:
         existing_rows = db.execute(
@@ -788,14 +837,6 @@ def execute_pilot_ingestion(
             .scalars()
             .all()
         )
-        mp_by_id = {
-            mp.id: mp
-            for mp in db.execute(
-                select(MeterParameter).where(
-                    MeterParameter.id.in_(sorted(db_check.approved_meter_parameter_ids))
-                )
-            ).scalars()
-        }
         mapping_by_id = {
             m.id: m
             for m in db.execute(
@@ -839,6 +880,7 @@ def execute_pilot_ingestion(
     observed_timestamps: set[str] = set()
     candidate_fingerprints: set[str] = set()
     candidate_canonical_mp_keys: set[tuple[int, datetime]] = set()
+    cumulative_samples_by_key: dict[tuple[str, str], list[NormalizedTelemetrySampleDto]] = defaultdict(list)
 
     batches_for_persistence: list[
         tuple[
@@ -989,6 +1031,8 @@ def execute_pilot_ingestion(
                     already_persisted_count += 1
                 else:
                     new_eligible_count += 1
+            if mode == "dry-run":
+                cumulative_samples_by_key[(sample.meter_id, sample.parameter_code)].append(sample)
 
         if selected_records or pilot_genuine_q or processed.provider_errors:
             batches_for_persistence.append((processed, pilot_genuine_q, selected_records))
@@ -1027,6 +1071,29 @@ def execute_pilot_ingestion(
                 f"Per-parameter pilot count mismatch: expected "
                 f"{APPROVED_PARAMETER_EXPECTED_COUNTS}, got {dict(sorted(per_param_counts.items()))}."
             )
+
+    cumulative_status_counts: Counter[str] = Counter()
+    cumulative_diag_counts: Counter[str] = Counter()
+    if mode == "dry-run":
+        for mp_obj in sorted(mp_by_id.values(), key=lambda m: m.id):
+            if mp_obj.reading_mode != "cumulative_register":
+                continue
+            samples_for_mp = cumulative_samples_by_key.get(
+                (mp_obj.meter_id, mp_obj.parameter_code), []
+            )
+            if not samples_for_mp:
+                continue
+            # Read-only in-memory validation via compute_cumulative_consumption; never persisted.
+            cum_eval = compute_cumulative_consumption(
+                samples_for_mp,
+                meter_parameter=mp_obj,
+                bounds=mp_obj.parameter,
+                policy=CumulativeDeltaPolicy(max_gap_seconds=3600),
+            )
+            for status_k, status_cnt in cum_eval.status_counts.items():
+                cumulative_status_counts[status_k] += status_cnt
+            for interval in cum_eval.intervals:
+                cumulative_diag_counts[interval.diagnostic_code] += 1
 
     expected_planning = _SCOPE_EXPECTED_COUNTS[scope]
     summary = PilotExecutionSummary(
@@ -1067,6 +1134,8 @@ def execute_pilot_ingestion(
         per_meter_counts=dict(sorted(per_meter_counts.items(), key=lambda x: int(x[0]))),
         per_parameter_counts=dict(sorted(per_param_counts.items())),
         outcome_counts=dict(sorted(outcome_counts.items())),
+        cumulative_validation_status_counts=dict(sorted(cumulative_status_counts.items())),
+        cumulative_validation_diagnostic_counts=dict(sorted(cumulative_diag_counts.items())),
     )
 
     if mode == "dry-run":
@@ -1104,13 +1173,21 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--scope",
-        choices=("pilot", "wave1", "wave1_current", "wave1_voltage", "wave1_voltage_all"),
+        choices=(
+            "pilot",
+            "wave1",
+            "wave1_current",
+            "wave1_voltage",
+            "wave1_voltage_all",
+            "wave1_energy",
+        ),
         default="pilot",
         help=(
             "Meter/parameter scope to ingest or validate: 4-meter 'pilot', "
             "31-meter 'wave1', 31-meter 'wave1_current', 30-clean-meter "
-            "'wave1_voltage', or 31-meter 'wave1_voltage_all' (marks meter 22 "
-            "as source_quality_status='invalid' diagnostics) (default: pilot)."
+            "'wave1_voltage', 31-meter 'wave1_voltage_all' (marks meter 22 "
+            "as source_quality_status='invalid' diagnostics), or 30-clean-meter "
+            "'wave1_energy' (default: pilot)."
         ),
     )
     parser.add_argument(
@@ -1219,6 +1296,8 @@ def _print_summary(summary: PilotExecutionSummary) -> None:
         "per_meter_counts": summary.per_meter_counts,
         "per_parameter_counts": summary.per_parameter_counts,
         "outcome_counts": summary.outcome_counts,
+        "cumulative_validation_status_counts": summary.cumulative_validation_status_counts,
+        "cumulative_validation_diagnostic_counts": summary.cumulative_validation_diagnostic_counts,
         "persistence_job": (
             summary.persistence_result.model_dump(mode="json")
             if summary.persistence_result is not None

@@ -49,6 +49,7 @@ from app.models.telemetry_persistence import (
     compute_quarantine_fingerprint,
 )
 from app.models.telemetry_source import TelemetrySource
+from app.schemas.cumulative_consumption import CumulativeDeltaPolicy
 from app.schemas.telemetry_csv_replay import CsvQuarantinedRecord
 from app.schemas.telemetry_ingestion import (
     ProviderRawTelemetryRecord,
@@ -61,6 +62,9 @@ from app.schemas.telemetry_persistence import (
     TelemetryJobMetadata,
     TelemetryPersistenceBatchCounts,
     TelemetryPersistenceJobResult,
+)
+from app.services.cumulative_persistence import (
+    sync_cumulative_intervals_for_meter_parameter_in_transaction,
 )
 from app.services.master_data_common import (
     MasterDataConflictError,
@@ -532,6 +536,8 @@ def persist_pipeline_batch_in_transaction(
     processing_result: TelemetryBatchProcessingResult,
     quarantined_records: Sequence[CsvQuarantinedRecord] = (),
     raw_records: Sequence[ProviderRawTelemetryRecord] = (),
+    persist_cumulative_intervals: bool = False,
+    cumulative_policy: CumulativeDeltaPolicy | None = None,
 ) -> tuple[TelemetryPersistenceBatchCounts, int]:
     """Persist observations, canonical samples, and quarantine rows inside caller TX.
 
@@ -742,6 +748,7 @@ def persist_pipeline_batch_in_transaction(
         locked_meter_parameter_ids=sorted(locked_mps),
     )
     now_utc = _utc_now()
+    changed_cumulative_timestamps_by_mp: dict[int, list[datetime]] = defaultdict(list)
 
     def _priority_rank(status: str) -> int:
         if status in _PRIMARY_OBSERVATION_STATUSES:
@@ -750,6 +757,11 @@ def persist_pipeline_batch_in_transaction(
 
     for (mp_id, ts_utc) in sorted(grouped_outcomes):
         mp = locked_mps[mp_id]
+        before_canonical_mutations = (
+            counts.canonical_inserted
+            + counts.canonical_updated
+            + counts.canonical_conflicted
+        )
         ordered = sorted(
             grouped_outcomes[(mp_id, ts_utc)],
             key=lambda out: (_priority_rank(out.status), out.record_index),
@@ -1245,6 +1257,17 @@ def persist_pipeline_batch_in_transaction(
             else:
                 counts.superseded_count += 1
 
+        after_canonical_mutations = (
+            counts.canonical_inserted
+            + counts.canonical_updated
+            + counts.canonical_conflicted
+        )
+        if (
+            after_canonical_mutations > before_canonical_mutations
+            and mp.reading_mode == "cumulative_register"
+        ):
+            changed_cumulative_timestamps_by_mp[mp_id].append(ts_utc)
+
     # Persist deduplicated quarantine records in one preloaded lookup.
     active_quarantine_errors = 0
     q_fingerprints: list[str] = []
@@ -1318,6 +1341,19 @@ def persist_pipeline_batch_in_transaction(
         quarantine_by_fp[qfp] = new_q
         counts.quarantined_inserted += 1
 
+    if persist_cumulative_intervals and changed_cumulative_timestamps_by_mp:
+        for mp_id in sorted(changed_cumulative_timestamps_by_mp):
+            ts_list = changed_cumulative_timestamps_by_mp[mp_id]
+            sync_cumulative_intervals_for_meter_parameter_in_transaction(
+                db,
+                meter_parameter=locked_mps[mp_id],
+                start_time_utc=min(ts_list),
+                end_time_utc=max(ts_list),
+                ingestion_job_id=job.id,
+                policy=cumulative_policy,
+                dry_run=False,
+            )
+
     db.flush()
     return counts, active_quarantine_errors
 
@@ -1383,6 +1419,8 @@ def persist_telemetry_batch(
     processing_result: TelemetryBatchProcessingResult,
     quarantined_records: Sequence[CsvQuarantinedRecord] = (),
     raw_records: Sequence[ProviderRawTelemetryRecord] = (),
+    persist_cumulative_intervals: bool = False,
+    cumulative_policy: CumulativeDeltaPolicy | None = None,
     max_retries: int = _DEFAULT_MAX_RETRY_ATTEMPTS,
     backoff_base_seconds: float = 0.05,
     sleep_fn: Callable[[float], None] = time.sleep,
@@ -1425,6 +1463,8 @@ def persist_telemetry_batch(
             processing_result=processing_result,
             quarantined_records=quarantined_records,
             raw_records=raw_records,
+            persist_cumulative_intervals=persist_cumulative_intervals,
+            cumulative_policy=cumulative_policy,
         )
         finalize_ingestion_job(
             db,
@@ -1482,6 +1522,8 @@ def persist_telemetry_batches(
     *,
     metadata: TelemetryJobMetadata,
     batches: Sequence[tuple[TelemetryBatchProcessingResult, Sequence[CsvQuarantinedRecord], Sequence[ProviderRawTelemetryRecord]]],
+    persist_cumulative_intervals: bool = False,
+    cumulative_policy: CumulativeDeltaPolicy | None = None,
     max_retries: int = _DEFAULT_MAX_RETRY_ATTEMPTS,
     backoff_base_seconds: float = 0.05,
     sleep_fn: Callable[[float], None] = time.sleep,
@@ -1532,6 +1574,8 @@ def persist_telemetry_batches(
                     processing_result=res,
                     quarantined_records=cq,
                     raw_records=rr,
+                    persist_cumulative_intervals=persist_cumulative_intervals,
+                    cumulative_policy=cumulative_policy,
                 )
                 loaded_job.total_records_scanned += batch_counts.total_records_scanned
                 loaded_job.accepted_count += batch_counts.accepted_count

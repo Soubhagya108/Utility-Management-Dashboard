@@ -66,6 +66,24 @@ def _check_counter_validity(
     """Validate whether a normalized sample can serve as a cumulative register point."""
     extra_flags: list[str] = []
 
+    if "CONFLICTED_CANONICAL_SAMPLE" in sample.validation_flags:
+        return (
+            False,
+            "CONFLICTING_DUPLICATE_TIMESTAMP",
+            [f for f in sample.validation_flags if f != "CONFLICTED_CANONICAL_SAMPLE"]
+            or ["VALUE_CONFLICT"],
+            f"Canonical sample at {sample.timestamp_utc.isoformat()} is conflicted and "
+            "cannot serve as a cumulative baseline.",
+        )
+
+    if "NON_KPI_USABLE_SAMPLE" in sample.validation_flags:
+        return (
+            False,
+            "INVALID_INPUT_SAMPLE",
+            [f for f in sample.validation_flags if f != "NON_KPI_USABLE_SAMPLE"],
+            f"Sample at {sample.timestamp_utc.isoformat()} is marked non-usable for official KPIs.",
+        )
+
     if sample.target_unit_code != expected_unit_code:
         return (
             False,

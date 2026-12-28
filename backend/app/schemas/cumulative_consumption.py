@@ -166,3 +166,41 @@ class CumulativeRegisterCalculationResult(BaseModel):
     intervals: list[CumulativeIntervalConsumption] = Field(default_factory=list)
     status_counts: dict[str, int] = Field(default_factory=dict)
     total_computed_consumption: Decimal = Decimal("0")
+
+
+class CumulativeIntervalPersistenceResult(BaseModel):
+    """Summary returned after calculating and persisting intervals for one meter parameter."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    meter_id: str = Field(min_length=1, max_length=100)
+    meter_parameter_id: int = Field(gt=0)
+    parameter_code: str = Field(min_length=1, max_length=100)
+    unit_code: str = Field(min_length=1, max_length=32)
+    dry_run: bool = False
+    intervals_evaluated: int = Field(default=0, ge=0)
+    intervals_inserted: int = Field(default=0, ge=0)
+    intervals_updated: int = Field(default=0, ge=0)
+    intervals_unchanged: int = Field(default=0, ge=0)
+    status_counts: dict[str, int] = Field(default_factory=dict)
+    diagnostic_counts: dict[str, int] = Field(default_factory=dict)
+    total_computed_consumption: Decimal = Decimal("0")
+
+
+class MultiMeterCumulativePersistenceResult(BaseModel):
+    """Aggregate summary across multiple cumulative meter parameters."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dry_run: bool = False
+    meter_parameters_processed: int = Field(default=0, ge=0)
+    intervals_evaluated: int = Field(default=0, ge=0)
+    intervals_inserted: int = Field(default=0, ge=0)
+    intervals_updated: int = Field(default=0, ge=0)
+    intervals_unchanged: int = Field(default=0, ge=0)
+    status_counts: dict[str, int] = Field(default_factory=dict)
+    diagnostic_counts: dict[str, int] = Field(default_factory=dict)
+    locked_meter_parameter_ids: list[int] = Field(default_factory=list)
+    per_meter_parameter: list[CumulativeIntervalPersistenceResult] = Field(
+        default_factory=list
+    )

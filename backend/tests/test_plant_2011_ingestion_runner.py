@@ -30,6 +30,8 @@ from app.models import (
     TelemetrySource,
     TelemetrySourceObservation,
 )
+from app.schemas.telemetry_sample import NormalizedTelemetrySample
+from app.services.cumulative_register import compute_meter_parameter_cumulative_consumption
 from scripts.run_plant_2011_historical_ingestion import (
     APPROVED_FIELD_TO_PARAMETER,
     APPROVED_METER_NAMES,
@@ -43,6 +45,7 @@ from scripts.run_plant_2011_historical_ingestion import (
     EXPECTED_SOURCE_NAME,
     PILOT_END_UTC,
     PILOT_START_UTC,
+    VOLTAGE_CLEAN_METER_NAMES,
     WAVE1_METER_NAMES,
     RunnerPreflightError,
     build_arg_parser,
@@ -1652,5 +1655,164 @@ def test_wave1_voltage_all_persists_1278_valid_and_50_m22_invalid_diagnostics_id
             )
             assert dry2.pilot_records_submitted == 0
             assert dry2.excluded_existing_count == 1328
+    finally:
+        engine.dispose()
+
+
+def test_wave1_energy_dry_run_validates_639_excludes_m22_and_rejects_negative_baselines(
+    tmp_path: Path,
+) -> None:
+    timestamps = [
+        "2026-12-20T08:00:00Z",
+        "2026-12-20T09:00:00Z",
+        "2026-12-20T10:00:00Z",
+    ]
+    tags_json = json.dumps({"companyId": "JBMGroup", "plantId": "2011"})
+    rows: list[list[str]] = []
+
+    # Approved 30-meter energy cohort (include zero-delta step and 1 gap on meter 24)
+    for idx, (mid, mname) in enumerate(
+        sorted(VOLTAGE_CLEAN_METER_NAMES.items(), key=lambda x: int(x[0]))
+    ):
+        for t_idx, ts in enumerate(timestamps):
+            if mid == "24" and t_idx == 1:
+                continue
+            val = Decimal("1000") + Decimal(idx * 10) + (Decimal("0") if t_idx == 1 else Decimal(t_idx * 5))
+            rows.append([ts, EXPECTED_MEASUREMENT, mid, mname, "EnergyConsumption", str(val), tags_json])
+
+    # Excluded Meter 22 (Shade_Light), Meter 1 conflicting identities, and unrelated field
+    for ts in timestamps:
+        rows.append([ts, EXPECTED_MEASUREMENT, "22", "Shade_Light", "EnergyConsumption", "550120.19", tags_json])
+        rows.append([ts, EXPECTED_MEASUREMENT, "1", "APFC_Slitting", "EnergyConsumption", "199517.8", tags_json])
+        rows.append([ts, EXPECTED_MEASUREMENT, "1", "WBL_1_Coil_Feed_Line", "MDI", "240301.7969", tags_json])
+        rows.append([ts, EXPECTED_MEASUREMENT, "2", "Plant_SSC_1", "CurrentAVG", "100.5", tags_json])
+
+    csv_path = tmp_path / "wave1_energy.csv"
+    json_path = tmp_path / "wave1_energy.json"
+    with csv_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["time_utc", "measurement", "meter_id", "meter_name", "field", "value", "other_tags_json"])
+        writer.writerows(rows)
+    json_path.write_text(
+        json.dumps({"plant_id": "2011", "bucket": EXPECTED_SOURCE_BUCKET, "measurement": EXPECTED_MEASUREMENT}),
+        encoding="utf-8",
+    )
+    csv_sha = compute_file_sha256(csv_path)
+    json_sha = compute_file_sha256(json_path)
+
+    engine = _sqlite_fk_engine()
+    try:
+        with Session(bind=engine, expire_on_commit=False) as db:
+            _seed_wave1_master_data(db)
+            m2_energy_mp_id: int | None = None
+            for mid in VOLTAGE_CLEAN_METER_NAMES:
+                existing_ec = db.scalar(
+                    select(MeterParameter).where(
+                        MeterParameter.meter_id == mid,
+                        MeterParameter.parameter_code == "energy_consumption",
+                    )
+                )
+                if existing_ec is not None:
+                    mp = existing_ec
+                else:
+                    mp = MeterParameter(
+                        meter_id=mid,
+                        parameter_code="energy_consumption",
+                        target_unit_code="kWh",
+                        reading_mode="cumulative_register",
+                        reset_policy="flag_unavailable",
+                        dedup_policy="latest_wins",
+                    )
+                    db.add(mp)
+                    db.flush()
+                    db.add(
+                        MeterParameterMapping(
+                            meter_parameter_id=mp.id,
+                            source_id=EXPECTED_SOURCE_ID,
+                            priority=1,
+                            source_measurement=EXPECTED_MEASUREMENT,
+                            source_field="EnergyConsumption",
+                            source_unit_code="kWh",
+                            source_tag_filters={"companyId": "JBMGroup", "plantId": "2011"},
+                            mapping_status="verified",
+                        )
+                    )
+                if mid == "2":
+                    m2_energy_mp_id = mp.id
+            db.commit()
+
+            dry = execute_pilot_ingestion(
+                db,
+                mode="dry-run",
+                scope="wave1_energy",
+                net_new_only=True,
+                expected_net_new_count=89,
+                csv_path=csv_path,
+                json_path=json_path,
+                expected_csv_sha256=csv_sha,
+                expected_json_sha256=json_sha,
+                expected_row_count=len(rows),
+                expected_alembic_revision=None,
+                require_postgres=False,
+            )
+            assert dry.persisted_to_database is False
+            assert dry.pilot_records_submitted == 89
+            assert dry.pilot_normalized_count == 89
+            assert dry.pilot_usable_count == 89
+            assert "22" not in dry.per_meter_counts
+            assert "1" not in dry.per_meter_counts
+            assert dry.per_parameter_counts == {"energy_consumption": 89}
+            assert dry.cumulative_validation_status_counts == {
+                "no_baseline": 30,
+                "computed": 58,
+                "gap_computed": 1,
+            }
+            assert dry.cumulative_validation_diagnostic_counts["ZERO_INCREMENT"] == 29
+            assert dry.cumulative_validation_diagnostic_counts["NORMAL_INCREMENT"] == 29
+            assert dry.cumulative_validation_diagnostic_counts["LONG_DATA_GAP_SPAN"] == 1
+
+            # Zero database persistence on dry-run
+            assert db.execute(select(TelemetrySourceObservation)).scalars().all() == []
+            assert db.execute(select(NormalizedSampleModel)).scalars().all() == []
+            assert db.execute(select(CumulativeRegisterInterval)).scalars().all() == []
+            assert db.execute(select(TelemetryIngestionJob)).scalars().all() == []
+
+            # Negative reading is rejected by cumulative-register validation and cannot become baseline
+            assert m2_energy_mp_id is not None
+            neg_res = compute_meter_parameter_cumulative_consumption(
+                db,
+                meter_parameter_id=m2_energy_mp_id,
+                samples=[
+                    NormalizedTelemetrySample(
+                        meter_id="2",
+                        parameter_code="energy_consumption",
+                        raw_value=Decimal("-5.0"),
+                        raw_unit_code="kWh",
+                        normalized_value=Decimal("-5.0"),
+                        target_unit_code="kWh",
+                        timestamp_utc=datetime(2026, 12, 20, 8, 0, tzinfo=timezone.utc),
+                        quality_status="valid",
+                        source_id=EXPECTED_SOURCE_ID,
+                        mapping_id=1,
+                    ),
+                    NormalizedTelemetrySample(
+                        meter_id="2",
+                        parameter_code="energy_consumption",
+                        raw_value=Decimal("100.0"),
+                        raw_unit_code="kWh",
+                        normalized_value=Decimal("100.0"),
+                        target_unit_code="kWh",
+                        timestamp_utc=datetime(2026, 12, 20, 9, 0, tzinfo=timezone.utc),
+                        quality_status="valid",
+                        source_id=EXPECTED_SOURCE_ID,
+                        mapping_id=1,
+                    ),
+                ],
+            )
+            assert neg_res.intervals[0].calculation_status == "unresolved"
+            assert neg_res.intervals[0].diagnostic_code == "COUNTER_OUT_OF_BOUNDS"
+            assert "NEGATIVE_COUNTER_VALUE" in neg_res.intervals[0].diagnostic_flags
+            assert neg_res.intervals[1].calculation_status == "no_baseline"
+            assert neg_res.total_computed_consumption == Decimal("0")
     finally:
         engine.dispose()
