@@ -1,21 +1,39 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Activity, AlertCircle, ArrowRight, Gauge, Menu, Zap } from "lucide-react";
+import { Activity, AlertCircle, ArrowRight, Droplets, Gauge, Menu, Zap } from "lucide-react";
 import "../App.css";
 import KpiCard from "../components/cards/KpiCard";
 import Sidebar from "../components/layout/Sidebar";
 import OverviewElectricitySection from "../components/overview/OverviewElectricitySection";
 import {
   APPROVED_PLANT_2011_PARAMETER_CODES,
+  CUMULATIVE_ENERGY_PARAMETER_CODE,
   MAX_TELEMETRY_SERIES_LIMIT,
   PLANT_2011_ID,
 } from "../api/telemetry";
 import { usePlantSelection } from "../context/plantSelectionContext";
+import { usePeriodConsumption } from "../hooks/useCumulativeEnergy";
 import { usePlantMeters, usePlantTelemetry } from "../hooks/usePlantTelemetry";
 import {
   buildOverviewElectricityKpiCard,
   buildOverviewElectricitySummary,
+  resolveOverviewElectricityPeriodQuery,
   resolveOverviewElectricityStatus,
 } from "../utils/overviewElectricity";
+import {
+  buildOverviewWaterKpiCard,
+  buildOverviewWaterSummary,
+  resolveOverviewWaterStatus,
+} from "../utils/overviewWater";
+import {
+  isSimulatedWaterPlant,
+  sortWaterMeters,
+  WATER_PARAMETER_CODES,
+} from "../utils/waterDashboard";
+import {
+  normalizeSavedDashboardPage,
+  readSavedDashboardPage,
+  writeSavedDashboardPage,
+} from "../utils/previewWorkspaceStorage";
 import {
   approveBaselineDraft,
   approveDemandConfigurationDraft,
@@ -63,13 +81,112 @@ const BaselineManagementPage = lazy(() =>
 );
 
 const OVERVIEW_PLACEHOLDER_UTILITIES = [
-  { title: "Water", unit: "KL", icon: Gauge, tone: "cyan" },
   { title: "Compressed air", unit: "Nm³", icon: Gauge, tone: "violet" },
   { title: "Gas", unit: "", icon: Gauge, tone: "amber" },
   { title: "Diesel / DG", unit: "L", icon: Gauge, tone: "slate" },
 ];
 
-function DashboardPage() {
+export function OverviewElectricityCard({
+  cardProps,
+  selectedPlantId,
+  onOpenElectricity,
+}) {
+  return (
+    <div className="overview-utility-card" key="Electricity">
+      <KpiCard
+        title="Electricity"
+        icon={Zap}
+        tone="blue"
+        {...cardProps}
+      />
+      {selectedPlantId && typeof onOpenElectricity === "function" && (
+        <button
+          type="button"
+          className="overview-link-button"
+          onClick={onOpenElectricity}
+        >
+          Open Electricity monitoring
+          <ArrowRight size={13} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function OverviewWaterCard({
+  cardProps,
+  selectedPlantId,
+  status,
+  onRetry,
+  onOpenWater,
+}) {
+  return (
+    <div className="overview-utility-card" key="Water">
+      <KpiCard
+        title="Water"
+        icon={Droplets}
+        tone="cyan"
+        {...cardProps}
+      />
+      {status === "error" && typeof onRetry === "function" && (
+        <button
+          type="button"
+          className="overview-link-button"
+          onClick={onRetry}
+        >
+          Retry Water telemetry
+        </button>
+      )}
+      {selectedPlantId && typeof onOpenWater === "function" && (
+        <button
+          type="button"
+          className="overview-link-button"
+          onClick={onOpenWater}
+        >
+          Open Water monitoring
+          <ArrowRight size={13} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function OverviewWaterSummaryItem({
+  overviewWaterStatus,
+  overviewWaterSummary,
+  selectedPlantId,
+}) {
+  const isSimulated = isSimulatedWaterPlant(selectedPlantId);
+  const statusText =
+    overviewWaterStatus === "success"
+      ? `${overviewWaterSummary.reportingMeterCount} of ${overviewWaterSummary.totalRegisteredMeters} meters reporting`
+      : overviewWaterStatus === "loading"
+        ? "Loading…"
+        : overviewWaterStatus === "error"
+          ? "Backend unavailable"
+          : overviewWaterStatus === "empty"
+            ? "No readings"
+            : selectedPlantId
+              ? "Not configured"
+              : "Unavailable";
+
+  const detailText =
+    overviewWaterStatus === "success"
+      ? isSimulated
+        ? "Simulated 15m telemetry active (not real plant data); sub-feeder #SIM-WTR-M06 excluded from fresh-incomer flow."
+        : "Persisted 15m telemetry active; fresh-incomer flow reflects meters included in plant total."
+      : "No active Water telemetry stream for the selected plant; view the Water tab for registry details.";
+
+  return (
+    <article>
+      <span>Water telemetry</span>
+      <strong>{statusText}</strong>
+      <p>{detailText}</p>
+    </article>
+  );
+}
+
+function DashboardPage({ onReturnToLogin, initialPage, storage } = {}) {
   const {
     plants,
     plantsStatus,
@@ -81,7 +198,11 @@ function DashboardPage() {
   } = usePlantSelection();
 
   const [selectedPeriod, setSelectedPeriod] = useState("Today");
-  const [activePage, setActivePage] = useState("Overview");
+  const [activePage, setActivePage] = useState(() =>
+    typeof initialPage === "string"
+      ? normalizeSavedDashboardPage(initialPage)
+      : readSavedDashboardPage(storage),
+  );
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() =>
     typeof window !== "undefined" && typeof window.localStorage !== "undefined"
       ? window.localStorage.getItem("utility-dashboard-sidebar-collapsed") === "true"
@@ -102,8 +223,14 @@ function DashboardPage() {
     }
   }, [isSidebarCollapsed]);
 
+  useEffect(() => {
+    writeSavedDashboardPage(activePage, storage);
+  }, [activePage, storage]);
+
   const handleSidebarNavigate = (page) => {
-    setActivePage(page);
+    const safePage = normalizeSavedDashboardPage(page);
+    writeSavedDashboardPage(safePage, storage);
+    setActivePage(safePage);
     setIsMobileSidebarOpen(false);
   };
 
@@ -193,10 +320,125 @@ function DashboardPage() {
     overviewTelemetryQuery.refetch();
   };
 
+  const overviewElectricityPeriodQuery = useMemo(
+    () =>
+      resolveOverviewElectricityPeriodQuery({
+        selectedPeriod,
+        latestTimestampUtc: overviewElectricitySummary.latestTimestampUtc,
+        timezone: selectedPlant?.timezone || "Asia/Kolkata",
+      }),
+    [
+      selectedPeriod,
+      overviewElectricitySummary.latestTimestampUtc,
+      selectedPlant?.timezone,
+    ],
+  );
+
+  const overviewElectricityConsumptionQuery = usePeriodConsumption({
+    utilityType: "electricity",
+    plantId: selectedPlantId || PLANT_2011_ID,
+    meterIds: overviewMeterIds,
+    parameterCode: CUMULATIVE_ENERGY_PARAMETER_CODE,
+    periodType: overviewElectricityPeriodQuery.periodType,
+    boundaryMode: overviewElectricityPeriodQuery.boundaryMode,
+    referenceDateLocal: overviewElectricityPeriodQuery.referenceDateLocal,
+    useLiveClock: overviewElectricityPeriodQuery.useLiveClock,
+    startTimeUtc: overviewElectricityPeriodQuery.startTimeUtc,
+    endTimeUtc: overviewElectricityPeriodQuery.endTimeUtc,
+    enabled:
+      isOverviewPage &&
+      plantsStatus === "success" &&
+      Boolean(selectedPlantId) &&
+      overviewMetersQuery.status === "success" &&
+      overviewMeterIds.length > 0 &&
+      overviewTelemetryQuery.status !== "loading",
+  });
+
   const overviewElectricityCardProps = buildOverviewElectricityKpiCard({
     status: overviewElectricityStatus,
     plantLabel: selectedPlant ? `${selectedPlant.plantName} (ID: ${selectedPlant.plantId})` : undefined,
     summary: overviewElectricitySummary,
+    consumptionStatus: overviewElectricityConsumptionQuery.status,
+    consumptionData: overviewElectricityConsumptionQuery.data,
+    consumptionError: overviewElectricityConsumptionQuery.error,
+    periodLabel: overviewElectricityPeriodQuery.periodLabel,
+  });
+
+  const overviewWaterMetersQuery = usePlantMeters({
+    plantId: selectedPlantId || "",
+    utilityType: "water",
+    isActive: true,
+    enabled: isOverviewPage && plantsStatus === "success" && Boolean(selectedPlantId),
+  });
+
+  const overviewWaterRegisteredMeters = useMemo(
+    () =>
+      overviewWaterMetersQuery.status === "success"
+        ? sortWaterMeters(overviewWaterMetersQuery.data.items)
+        : [],
+    [overviewWaterMetersQuery.status, overviewWaterMetersQuery.data],
+  );
+
+  const overviewWaterMeterIds = useMemo(
+    () => overviewWaterRegisteredMeters.map((meter) => meter.meterId),
+    [overviewWaterRegisteredMeters],
+  );
+
+  const overviewWaterTelemetryQuery = usePlantTelemetry({
+    utilityType: "water",
+    plantId: selectedPlantId || "",
+    meterIds: overviewWaterMeterIds,
+    parameterCodes: WATER_PARAMETER_CODES,
+    resolveWindowFromLatest: true,
+    allowElectricityArchiveFallback: false,
+    limit: MAX_TELEMETRY_SERIES_LIMIT,
+    enabled:
+      isOverviewPage &&
+      plantsStatus === "success" &&
+      Boolean(selectedPlantId) &&
+      overviewWaterMetersQuery.status === "success" &&
+      overviewWaterMeterIds.length > 0,
+  });
+
+  const overviewWaterSummary = useMemo(
+    () =>
+      buildOverviewWaterSummary({
+        registeredMeters: overviewWaterRegisteredMeters,
+        telemetryData:
+          overviewWaterTelemetryQuery.status === "success"
+            ? overviewWaterTelemetryQuery.data
+            : null,
+      }),
+    [
+      overviewWaterRegisteredMeters,
+      overviewWaterTelemetryQuery.status,
+      overviewWaterTelemetryQuery.data,
+    ],
+  );
+
+  const overviewWaterStatus = resolveOverviewWaterStatus({
+    plantsStatus,
+    selectedPlantId,
+    metersStatus: overviewWaterMetersQuery.status,
+    telemetryStatus: overviewWaterTelemetryQuery.status,
+    summary: overviewWaterSummary,
+  });
+
+  const handleRetryOverviewWater = () => {
+    if (overviewWaterMetersQuery.status === "error") {
+      overviewWaterMetersQuery.refetch();
+      return;
+    }
+    overviewWaterTelemetryQuery.refetch();
+  };
+
+  const overviewWaterCardProps = buildOverviewWaterKpiCard({
+    status: overviewWaterStatus,
+    plantId: selectedPlantId,
+    plantLabel: selectedPlant
+      ? `${selectedPlant.plantName} (ID: ${selectedPlant.plantId})`
+      : undefined,
+    summary: overviewWaterSummary,
   });
 
   const sidebarEnvTitle =
@@ -222,6 +464,7 @@ function DashboardPage() {
         onToggleCollapse={() => setIsSidebarCollapsed((collapsed) => !collapsed)}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        onReturnToLogin={onReturnToLogin}
         environmentTitle={sidebarEnvTitle}
         environmentSubtitle={sidebarEnvSubtitle}
       />
@@ -433,24 +676,19 @@ function DashboardPage() {
               </div>
 
               <div className="kpi-grid">
-                <div className="overview-utility-card" key="Electricity">
-                  <KpiCard
-                    title="Electricity"
-                    icon={Zap}
-                    tone="blue"
-                    {...overviewElectricityCardProps}
-                  />
-                  {selectedPlantId && (
-                    <button
-                      type="button"
-                      className="overview-link-button"
-                      onClick={() => handleSidebarNavigate("Electricity")}
-                    >
-                      Open Electricity monitoring
-                      <ArrowRight size={13} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
+                <OverviewElectricityCard
+                  cardProps={overviewElectricityCardProps}
+                  selectedPlantId={selectedPlantId}
+                  onOpenElectricity={() => handleSidebarNavigate("Electricity")}
+                />
+
+                <OverviewWaterCard
+                  cardProps={overviewWaterCardProps}
+                  selectedPlantId={selectedPlantId}
+                  status={overviewWaterStatus}
+                  onRetry={handleRetryOverviewWater}
+                  onOpenWater={() => handleSidebarNavigate("Water")}
+                />
 
                 {OVERVIEW_PLACEHOLDER_UTILITIES.map((utility) => (
                   <div className="overview-utility-card" key={utility.title}>
@@ -539,12 +777,17 @@ function DashboardPage() {
                     plant-wide kWh totals await SLD confirmation.
                   </p>
                 </article>
+                <OverviewWaterSummaryItem
+                  overviewWaterStatus={overviewWaterStatus}
+                  overviewWaterSummary={overviewWaterSummary}
+                  selectedPlantId={selectedPlantId}
+                />
                 <article>
                   <span>Other utility streams</span>
                   <strong>Not configured</strong>
                   <p>
-                    Water, compressed air, gas, diesel, and production remain withheld
-                    rather than substituting legacy demo values.
+                    Compressed air, gas, diesel, and production remain withheld rather
+                    than substituting legacy demo values.
                   </p>
                 </article>
                 <article>

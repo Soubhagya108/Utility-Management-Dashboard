@@ -1,10 +1,14 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePlants } from "../hooks/usePlants.js";
 import {
   findSelectedPlantRecord,
   normalizePlantId,
   resolveSelectedPlantId,
 } from "../utils/plantSelection.js";
+import {
+  readSavedPlantId,
+  writeSavedPlantId,
+} from "../utils/previewWorkspaceStorage.js";
 import { PlantSelectionContext } from "./plantSelectionContext.js";
 
 function PlantSelectionProvider({
@@ -14,10 +18,16 @@ function PlantSelectionProvider({
   enabled = true,
   baseUrl,
   fetchImpl,
+  persistSelection = true,
+  storage,
 }) {
-  const [requestedPlantId, setRequestedPlantId] = useState(() =>
-    normalizePlantId(initialPlantId),
-  );
+  const [requestedPlantId, setRequestedPlantId] = useState(() => {
+    const explicit = normalizePlantId(initialPlantId);
+    if (explicit) {
+      return explicit;
+    }
+    return persistSelection ? readSavedPlantId(storage) : null;
+  });
 
   const plantsQuery = usePlants({
     isActive,
@@ -46,9 +56,25 @@ function PlantSelectionProvider({
     [plants, selectedPlantId],
   );
 
-  const selectPlant = useCallback((nextPlantId) => {
-    setRequestedPlantId(normalizePlantId(nextPlantId));
-  }, []);
+  useEffect(() => {
+    if (!persistSelection) {
+      return;
+    }
+    if (plantsQuery.status === "success") {
+      writeSavedPlantId(selectedPlantId, storage);
+    }
+  }, [persistSelection, plantsQuery.status, selectedPlantId, storage]);
+
+  const selectPlant = useCallback(
+    (nextPlantId) => {
+      const normalized = normalizePlantId(nextPlantId);
+      setRequestedPlantId(normalized);
+      if (persistSelection) {
+        writeSavedPlantId(normalized, storage);
+      }
+    },
+    [persistSelection, storage],
+  );
 
   const value = useMemo(
     () => ({

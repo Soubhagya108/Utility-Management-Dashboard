@@ -6,6 +6,7 @@ import {
   Flame,
   Fuel,
   LayoutDashboard,
+  LogOut,
   Network,
   PanelLeftClose,
   PanelLeftOpen,
@@ -51,6 +52,7 @@ function Sidebar({
   onToggleCollapse,
   isMobileOpen,
   onCloseMobile,
+  onReturnToLogin,
   environmentTitle = "Demo environment",
   environmentSubtitle = "No live meters connected",
 }) {
@@ -139,6 +141,21 @@ function Sidebar({
             </div>
           ))}
         </nav>
+
+        {typeof onReturnToLogin === "function" && (
+          <div className="sidebar-auth-actions">
+            <button
+              type="button"
+              className="nav-link sidebar-return-login"
+              aria-label="Return to login"
+              title="Return to login"
+              onClick={onReturnToLogin}
+            >
+              <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />
+              <span>Return to login</span>
+            </button>
+          </div>
+        )}
 
         <div className="sidebar-footer" title={`${environmentTitle} — ${environmentSubtitle}`}>
           <span className="demo-status-dot" />

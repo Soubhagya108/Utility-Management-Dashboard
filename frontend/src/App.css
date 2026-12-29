@@ -636,6 +636,22 @@
   color: #9dc5ff;
 }
 
+.sidebar-auth-actions {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(207, 221, 242, 0.12);
+}
+
+.sidebar.is-collapsed .sidebar-return-login {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.sidebar.is-collapsed .sidebar-return-login span {
+  display: none;
+}
+
 .sidebar-footer {
   display: flex;
   flex: 0 0 auto;

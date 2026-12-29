@@ -11,7 +11,9 @@ import {
 import {
   buildOverviewElectricityKpiCard,
   buildOverviewElectricitySummary,
+  evaluateOverviewElectricityConsumption,
   formatOverviewParameterRange,
+  resolveOverviewElectricityPeriodQuery,
   resolveOverviewElectricityStatus,
 } from "./overviewElectricity.js";
 
@@ -131,16 +133,212 @@ test("buildOverviewElectricitySummary computes meter-level metrics without cross
   assert.equal(m16.reactivePower, null);
   assert.equal(m16.apparentPower, null);
 
+  // Default idle/blocked state puts kWh consumption in primary KPI and keeps meter count visible
   const cardProps = buildOverviewElectricityKpiCard({
     status: "success",
     plantLabel: "Plant 2011 (ID: 2011)",
     summary,
+    consumptionStatus: "success",
+    consumptionData: {
+      plantTotalValue: null,
+      plantTotalKwh: null,
+      plantTotalStatus: "blocked_pending_sld",
+      selectedMetersTotalValue: 99999,
+      selectedMetersTotalKwh: 99999,
+      selectedMetersTotalStatus: "complete",
+      unavailableCount: 0,
+      partialCount: 0,
+      unitSymbol: "kWh",
+    },
+    periodLabel: "Today (IST)",
   });
-  assert.equal(cardProps.value, "2 / 3");
-  assert.equal(cardProps.unit, "reporting meters");
-  assert.equal(cardProps.stats[1].value, "Pending");
-  assert.equal(cardProps.stats[2].value, "Pending");
-  assert.equal(cardProps.stats[0].value.includes("194.22"), false);
+  assert.equal(cardProps.value, "Unavailable");
+  assert.equal(cardProps.unit, "kWh · Pending SLD");
+  assert.equal(cardProps.stats[0].label, "Meters");
+  assert.equal(cardProps.stats[0].value, "2 / 3 reporting");
+  assert.equal(cardProps.stats[1].label, "Meter kW");
+  assert.equal(cardProps.stats[2].label, "SLD status");
+  assert.equal(cardProps.stats[2].value, "Blocked · Pending SLD");
+  assert.match(cardProps.reportingPeriod, /Today \(IST\) · Plant total blocked pending SLD/);
+  assert.equal(cardProps.stats[1].value.includes("194.22"), false);
+  assert.equal(String(cardProps.value).includes("99,999"), false);
+});
+
+test("Overview Electricity kWh KPI handles valid total, unavailable consumption, incomplete period, missing meters, and period mapping", async () => {
+  const fullSummary = {
+    totalRegisteredMeters: 3,
+    reportingMeterCount: 3,
+    latestTimestampUtc: "2026-12-21T07:08:26Z",
+    parameterRanges: {
+      active_power: {
+        parameterCode: "active_power",
+        unit: "kW",
+        hasValues: true,
+        min: 10,
+        max: 100,
+      },
+    },
+  };
+
+  // 1. Valid verified plant consumption (SLD approved)
+  const validCard = buildOverviewElectricityKpiCard({
+    status: "success",
+    plantLabel: "Plant X (ID: X)",
+    summary: fullSummary,
+    consumptionStatus: "success",
+    consumptionData: {
+      plantTotalValue: 14250.5,
+      plantTotalKwh: 14250.5,
+      plantTotalStatus: "complete",
+      selectedMetersTotalStatus: "complete",
+      unavailableCount: 0,
+      partialCount: 0,
+      unitSymbol: "kWh",
+    },
+    periodLabel: "Month (IST)",
+  });
+  assert.equal(validCard.value, "14,250.5");
+  assert.equal(validCard.unit, "kWh");
+  assert.equal(validCard.stats[0].value, "3 / 3 reporting");
+  assert.equal(validCard.stats[2].value, "Verified SLD total");
+  assert.match(validCard.reportingPeriod, /Month \(IST\) · Verified SLD total/);
+
+  // 2. No available consumption
+  const emptyConsumption = evaluateOverviewElectricityConsumption({
+    consumptionStatus: "empty",
+    summary: fullSummary,
+    periodLabel: "Today (IST)",
+  });
+  assert.equal(emptyConsumption.value, "Unavailable");
+  assert.equal(emptyConsumption.unit, "kWh");
+  assert.match(emptyConsumption.reportingNote, /No consumption data available/);
+
+  // 3. Incomplete reporting period (strict missing bounds & unprorated partial)
+  const strictIncomplete = evaluateOverviewElectricityConsumption({
+    consumptionStatus: "success",
+    summary: fullSummary,
+    consumptionData: {
+      plantTotalStatus: "unavailable",
+      plantTotalValue: null,
+      plantTotalKwh: null,
+      boundaryMode: "strict",
+      selectedMetersTotalStatus: "unavailable",
+      unavailableCount: 0,
+      partialCount: 0,
+      unitSymbol: "kWh",
+    },
+    periodLabel: "Today (IST)",
+  });
+  assert.equal(strictIncomplete.value, "Unavailable");
+  assert.match(strictIncomplete.reportingNote, /Incomplete reporting period/);
+
+  const partialPeriod = evaluateOverviewElectricityConsumption({
+    consumptionStatus: "success",
+    summary: fullSummary,
+    consumptionData: {
+      plantTotalStatus: "partial",
+      plantTotalValue: 512.25,
+      plantTotalKwh: 512.25,
+      boundaryMode: "observed_span",
+      unavailableCount: 0,
+      partialCount: 2,
+      unitSymbol: "kWh",
+    },
+    periodLabel: "Week (7d IST)",
+  });
+  assert.equal(partialPeriod.value, "512.25");
+  assert.equal(partialPeriod.unit, "kWh (Partial · Unprorated)");
+  assert.match(partialPeriod.reportingNote, /Incomplete reporting period \(unprorated\)/);
+
+  // 4. Missing meter readings (refuses to invent total even when plantTotalStatus is not blocked)
+  const missingMetersCard = buildOverviewElectricityKpiCard({
+    status: "success",
+    plantLabel: "Plant X (ID: X)",
+    summary: { ...fullSummary, reportingMeterCount: 2 },
+    consumptionStatus: "success",
+    consumptionData: {
+      plantTotalStatus: "unavailable",
+      plantTotalValue: null,
+      plantTotalKwh: null,
+      unavailableCount: 1,
+      partialCount: 0,
+      unitSymbol: "kWh",
+    },
+    periodLabel: "Today (IST)",
+  });
+  assert.equal(missingMetersCard.value, "Unavailable");
+  assert.equal(missingMetersCard.stats[0].value, "2 / 3 reporting");
+  assert.match(missingMetersCard.reportingPeriod, /Missing meter readings/);
+
+  // 5. Period query anchoring in Asia/Kolkata for Today / Week / Month
+  const todayQ = resolveOverviewElectricityPeriodQuery({
+    selectedPeriod: "Today",
+    latestTimestampUtc: "2026-12-21T07:08:26Z",
+    timezone: "Asia/Kolkata",
+  });
+  assert.equal(todayQ.periodType, "today");
+  assert.equal(todayQ.boundaryMode, "strict");
+  assert.equal(todayQ.referenceDateLocal, "2026-12-21");
+
+  const weekQ = resolveOverviewElectricityPeriodQuery({
+    selectedPeriod: "Week",
+    latestTimestampUtc: "2026-12-21T07:08:26Z",
+    timezone: "Asia/Kolkata",
+  });
+  assert.equal(weekQ.periodType, "custom");
+  assert.equal(weekQ.boundaryMode, "strict");
+  assert.equal(weekQ.startTimeUtc, "2026-12-14T18:30:00.000Z");
+  assert.equal(weekQ.endTimeUtc, "2026-12-21T18:30:00.000Z");
+
+  const monthQ = resolveOverviewElectricityPeriodQuery({
+    selectedPeriod: "Month",
+    latestTimestampUtc: "2026-12-21T07:08:26Z",
+    timezone: "Asia/Kolkata",
+  });
+  assert.equal(monthQ.periodType, "current_month");
+  assert.equal(monthQ.referenceDateLocal, "2026-12-21");
+
+  // 6. SSR integration for DashboardPage OverviewElectricityCard
+  const vite = await createServer({
+    server: { middlewareMode: true, hmr: false, ws: false },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true },
+  });
+  try {
+    const { OverviewElectricityCard } = await vite.ssrLoadModule(
+      "/src/pages/DashboardPage.jsx",
+    );
+    const blockedProps = buildOverviewElectricityKpiCard({
+      status: "success",
+      plantLabel: "Plant 2011 (ID: 2011)",
+      summary: { ...fullSummary, totalRegisteredMeters: 31, reportingMeterCount: 31 },
+      consumptionStatus: "success",
+      consumptionData: {
+        plantTotalStatus: "blocked_pending_sld",
+        plantTotalValue: null,
+        plantTotalKwh: null,
+        selectedMetersTotalKwh: 8888,
+        unavailableCount: 1,
+        unitSymbol: "kWh",
+      },
+      periodLabel: "Today (IST)",
+    });
+
+    const html = renderToStaticMarkup(
+      React.createElement(OverviewElectricityCard, {
+        cardProps: blockedProps,
+        selectedPlantId: "2011",
+        onOpenElectricity: () => {},
+      }),
+    );
+    assert.match(html, /<strong>Unavailable<\/strong><span>kWh · Pending SLD<\/span>/);
+    assert.match(html, /31 \/ 31 reporting/);
+    assert.match(html, /Blocked · Pending SLD/);
+    assert.match(html, /Open Electricity monitoring/);
+    assert.equal(html.includes("8,888"), false);
+  } finally {
+    await vite.close();
+  }
 });
 
 test("resolveOverviewElectricityStatus transitions cleanly across loading, unconfigured, empty, error, and retry", async () => {
